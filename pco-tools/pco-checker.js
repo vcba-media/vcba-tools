@@ -1,20 +1,44 @@
 // VCBA PCO Sunday Readiness Checker
-// Fri 8PM  — full status summary (verses + songs)
-// Sat 2PM  — final sweep (verses + songs + announcement + word)
+// Fri 8PM Pacific — full status summary (verses + songs)
+// Sat 2PM Pacific — final sweep (verses + songs + announcement + word)
 // + completion check fires as soon as everything is green
+//
+// The clock is America/Los_Angeles, not the runner's UTC clock.
+// Scheduled runs may start late; each slot sends once.
+
+const fs = require("fs");
+const path = require("path");
+const {
+  discordWebhookFor,
+  emptyState,
+  isTestMode,
+  markAllClearSent,
+  markSlotSent,
+  notificationRecipients,
+  prefixTest,
+  resolveSchedule,
+  resolveTestSlot,
+  serviceTypeFor,
+  wasAllClearSent,
+  wasSlotSent,
+} = require("./pco-schedule");
 
 const PCO_APP_ID = process.env.PCO_APP_ID;
 const PCO_SECRET = process.env.PCO_SECRET;
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
 const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
 const GMAIL_FROM = "victorywebteam@gmail.com";
-const SERVICE_TYPE_ID = "1723712";
+const PRODUCTION_SERVICE_TYPE_ID = "1723712";
+const STATE_PATH = process.env.PCO_STATE_PATH || path.join(process.cwd(), ".pco-notify-state", "sent.json");
+
+let serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
+let testMode = false;
 
 const authHeader = "Basic " + Buffer.from(`${PCO_APP_ID}:${PCO_SECRET}`).toString("base64");
 
 // ── Email ────────────────────────────────────────────────
 async function sendEmail(toEmail, subject, body) {
-  if (!GMAIL_APP_PASSWORD) { console.warn("No Gmail password set"); return; }
+  if (!GMAIL_APP_PASSWORD) { console.warn("No Gmail password set"); return false; }
   const nodemailer = await import("nodemailer");
   const transporter = nodemailer.default.createTransport({
     service: "gmail",
@@ -28,29 +52,66 @@ async function sendEmail(toEmail, subject, body) {
       text: body,
     });
     console.log("✅ Email sent to " + toEmail);
+    return true;
   } catch (err) {
     console.warn("⚠️ Email failed: " + err.message);
+    return false;
   }
 }
 
 // ── Discord ──────────────────────────────────────────────
-async function sendDiscord(message) {
-  if (!DISCORD_WEBHOOK) { console.warn("No Discord webhook set"); return; }
-  const res = await fetch(DISCORD_WEBHOOK, {
+async function sendDiscord(message, webhook) {
+  if (!webhook) {
+    console.warn(testMode ? "No test Discord webhook set" : "No Discord webhook set");
+    return false;
+  }
+  const res = await fetch(webhook, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content: message }),
   });
   if (!res.ok) console.warn("Discord failed: " + res.status);
   else console.log("✅ Discord message sent");
+  return res.ok;
 }
 
 // emails = array of email strings (nulls filtered out)
 async function notify(emails, subject, body) {
-  await sendDiscord(body);
-  for (const email of emails.filter(Boolean)) {
-    await sendEmail(email, subject, body);
+  if (testMode) {
+    const prefixed = prefixTest(subject, body);
+    subject = prefixed.subject;
+    body = prefixed.body;
   }
+  const webhook = discordWebhookFor({
+    testMode,
+    productionWebhook: DISCORD_WEBHOOK,
+    testWebhook: process.env.DISCORD_WEBHOOK_TEST,
+  });
+  const recipients = notificationRecipients({
+    testMode,
+    testEmail: (process.env.TEST_EMAIL || "").trim(),
+    emails,
+  });
+  const discordDry = testMode && !webhook;
+  const emailDry = testMode && recipients.length === 0;
+  let delivered = false;
+  if (discordDry) {
+    console.log("TEST DRY RUN — Discord not sent (DISCORD_WEBHOOK_TEST unset)");
+  } else if (await sendDiscord(body, webhook)) {
+    delivered = true;
+  }
+  if (emailDry) {
+    console.log("TEST DRY RUN — email not sent (TEST_EMAIL unset)");
+  } else {
+    for (const email of recipients) {
+      if (await sendEmail(email, subject, body)) delivered = true;
+    }
+  }
+  if (discordDry || emailDry) {
+    console.log("Subject: " + subject);
+    console.log(body);
+  }
+  return delivered;
 }
 
 // ── PCO Helpers ──────────────────────────────────────────
@@ -71,7 +132,7 @@ async function pcoGetPeople(path) {
 }
 
 async function getUpcomingSundayPlan() {
-  const data = await pcoGet(`/service_types/${SERVICE_TYPE_ID}/plans?filter=future&order=sort_date&per_page=5`);
+  const data = await pcoGet(`/service_types/${serviceTypeId}/plans?filter=future&order=sort_date&per_page=5`);
   const plans = data.data;
   if (!plans || plans.length === 0) throw new Error("No upcoming plans found");
   return plans[0];
@@ -80,7 +141,7 @@ async function getUpcomingSundayPlan() {
 // Include item_notes so we can check note content for announcements
 async function getPlanItems(planId) {
   const data = await pcoGet(
-    `/service_types/${SERVICE_TYPE_ID}/plans/${planId}/items?include=item_notes&per_page=100`
+    `/service_types/${serviceTypeId}/plans/${planId}/items?include=item_notes&per_page=100`
   );
   // Build notes map: itemId → array of note content strings
   const notesMap = {};
@@ -105,7 +166,7 @@ async function getPlanItems(planId) {
 // Include team so we can filter by team name
 async function getPlanTeamMembers(planId) {
   const data = await pcoGet(
-    `/service_types/${SERVICE_TYPE_ID}/plans/${planId}/team_members?include=team&per_page=100`
+    `/service_types/${serviceTypeId}/plans/${planId}/team_members?include=team&per_page=100`
   );
   const teamMap = {};
   if (data.included) {
@@ -125,7 +186,7 @@ async function getPlanTeamMembers(planId) {
 async function getItemAttachments(planId, itemId) {
   try {
     const data = await pcoGet(
-      `/service_types/${SERVICE_TYPE_ID}/plans/${planId}/items/${itemId}/attachments?per_page=20`
+      `/service_types/${serviceTypeId}/plans/${planId}/items/${itemId}/attachments?per_page=20`
     );
     return data.data;
   } catch (err) {
@@ -283,7 +344,7 @@ async function runFridayCheck(plan, items, teamMembers, emails) {
       ? "✅ Verses and songs are good! Waiting on Saturday items (announcements + sermon)."
       : "⚠️ Some items still need attention — please follow up before Saturday.");
 
-  await notify(emails, subject, body);
+  return notify(emails, subject, body);
 }
 
 async function runSaturdayCheck(plan, items, teamMembers, emails) {
@@ -330,10 +391,10 @@ async function runSaturdayCheck(plan, items, teamMembers, emails) {
       ? "🟢 ALL CLEAR — Everything is ready! SC notify Tech Team to build the PP7 playlist."
       : "⚠️ SC (" + scName + "): Some items still need attention before Sunday.");
 
-  await notify(emails, subject, body);
+  return notify(emails, subject, body);
 }
 
-async function runCompletionCheck(plan, items, teamMembers, emails) {
+async function runCompletionCheck(plan, items, teamMembers, emails, ctx) {
   console.log("COMPLETION CHECK - Is everything filled?");
   const { planDate, seriesTitle, weekTitle, planUrl } = buildHeader(plan);
   const { name: scName } = getSCInfo(teamMembers);
@@ -368,13 +429,10 @@ async function runCompletionCheck(plan, items, teamMembers, emails) {
     return;
   }
 
-  const fs = await import("fs");
-  const flagFile = `/tmp/vcba_allclear_${plan.id}.flag`;
-  if (fs.existsSync(flagFile)) {
+  if (!testMode && wasAllClearSent(ctx.state, plan.id)) {
     console.log("All-clear already sent for plan " + plan.id + " — skipping");
     return;
   }
-  fs.writeFileSync(flagFile, new Date().toISOString());
 
   const subject = "🟢 VCBA OOS Ready — All Content Submitted! — " + planDate;
   const body = "🟢 ALL CLEAR — OOS READY TO BUILD\n"
@@ -391,18 +449,68 @@ async function runCompletionCheck(plan, items, teamMembers, emails) {
     + "📋 SC (" + scName + "): OOS is ready — please notify Tech Team to start building the PP7 playlist.";
 
   console.log("🟢 All content filled! Sending all-clear...");
-  await notify(emails, subject, body);
+  const delivered = await notify(emails, subject, body);
+  if (!testMode && delivered) {
+    markAllClearSent(ctx.state, plan.id, new Date().toISOString());
+    ctx.dirty = true;
+  }
+}
+
+function loadState() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
+    return {
+      slots: parsed.slots || {},
+      allclear: parsed.allclear || {},
+    };
+  } catch (err) {
+    if (err.code !== "ENOENT") console.warn("Could not read notify state: " + err.message);
+    return emptyState();
+  }
+}
+
+function saveState(state) {
+  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+  fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
 }
 
 // ── Main ─────────────────────────────────────────────────
 async function main() {
-  const dayOverride = process.env.DAY_OVERRIDE;
-  const runCompletion = process.env.RUN_COMPLETION === "true";
-  const runDay = (dayOverride !== undefined && dayOverride !== "")
-    ? parseInt(dayOverride)
-    : new Date().getDay();
+  testMode = isTestMode(process.env.TEST_MODE);
+  const now = new Date();
+  const ctx = { state: emptyState(), dirty: false };
+  let slot;
+  let dateKey;
 
-  console.log("Running PCO checker — day " + runDay);
+  if (testMode) {
+    slot = resolveTestSlot(process.env.TEST_TIME);
+    serviceTypeId = serviceTypeFor({
+      testMode: true,
+      testServiceTypeId: process.env.PCO_TEST_SERVICE_TYPE_ID,
+      productionServiceTypeId: PRODUCTION_SERVICE_TYPE_ID,
+    });
+    dateKey = "test";
+    console.log(
+      "TEST MODE — simulating " + process.env.TEST_TIME +
+      " (" + slot + ") on service type " + serviceTypeId +
+      ". Time gate and dedupe bypassed. Plan assignees are not emailed."
+    );
+  } else {
+    if (process.env.DAY_OVERRIDE) {
+      console.warn("DAY_OVERRIDE is ignored. Manual tests use test_mode and test_time.");
+    }
+    const decision = resolveSchedule(now);
+    console.log("Pacific time: " + decision.pacificLabel);
+    if (!decision.slot) {
+      console.log("Outside the Friday 8pm and Saturday 2pm Pacific windows — no notification");
+      return;
+    }
+    slot = decision.slot;
+    dateKey = decision.dateKey;
+    serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
+    ctx.state = loadState();
+    console.log("In " + slot + " window for " + dateKey);
+  }
 
   const plan = await getUpcomingSundayPlan();
   console.log("Next plan: " + plan.attributes.title + " — " + plan.attributes.sort_date);
@@ -410,44 +518,62 @@ async function main() {
   const items = await getPlanItems(plan.id);
   const teamMembers = await getPlanTeamMembers(plan.id);
 
-  // SC
-  const { name: scName, personId: scPersonId } = getSCInfo(teamMembers);
-  console.log("SC: " + scName + " (ID: " + scPersonId + ")");
-  const scEmail = scPersonId ? await getPersonEmail(scPersonId) : null;
-  console.log("SC Email: " + (scEmail || "NOT FOUND"));
+  let emails = [];
+  if (testMode) {
+    console.log("TEST MODE — not looking up assignee emails");
+  } else {
+    // SC
+    const { name: scName, personId: scPersonId } = getSCInfo(teamMembers);
+    console.log("SC: " + scName + " (ID: " + scPersonId + ")");
+    const scEmail = scPersonId ? await getPersonEmail(scPersonId) : null;
+    console.log("SC Email: " + (scEmail || "NOT FOUND"));
 
-  // All Proclaim people
-  const proclaimPeople = getProclaimInfoAll(teamMembers);
-  const proclaimEmails = [];
-  for (const p of proclaimPeople) {
-    if (p.personId) {
-      const email = await getPersonEmail(p.personId);
-      console.log("Proclaim: " + p.name + " → " + (email || "NOT FOUND"));
-      if (email) proclaimEmails.push(email);
+    // All Proclaim people
+    const proclaimPeople = getProclaimInfoAll(teamMembers);
+    const proclaimEmails = [];
+    for (const p of proclaimPeople) {
+      if (p.personId) {
+        const email = await getPersonEmail(p.personId);
+        console.log("Proclaim: " + p.name + " → " + (email || "NOT FOUND"));
+        if (email) proclaimEmails.push(email);
+      }
+    }
+
+    // All Comms Member people
+    const commsPeople = getCommsMemberInfoAll(teamMembers);
+    const commsEmails = [];
+    for (const c of commsPeople) {
+      if (c.personId) {
+        const email = await getPersonEmail(c.personId);
+        console.log("Comms Member: " + c.name + " → " + (email || "NOT FOUND"));
+        if (email) commsEmails.push(email);
+      }
+    }
+
+    emails = [scEmail, ...proclaimEmails, ...commsEmails];
+    console.log("Total recipients: " + emails.filter(Boolean).length);
+  }
+
+  const alreadySent = !testMode && wasSlotSent(ctx.state, slot, dateKey);
+  if (alreadySent) {
+    console.log("Already sent " + slot + " for " + dateKey + " — skipping status message");
+  } else if (slot === "friday" || slot === "saturday") {
+    const delivered = slot === "friday"
+      ? await runFridayCheck(plan, items, teamMembers, emails)
+      : await runSaturdayCheck(plan, items, teamMembers, emails);
+    // A failed send stays unmarked so a later cron in the same window can retry.
+    if (!testMode && delivered) {
+      markSlotSent(ctx.state, slot, dateKey, new Date().toISOString());
+      ctx.dirty = true;
+      console.log("Recorded " + slot + " send for " + dateKey);
     }
   }
 
-  // All Comms Member people
-  const commsPeople = getCommsMemberInfoAll(teamMembers);
-  const commsEmails = [];
-  for (const c of commsPeople) {
-    if (c.personId) {
-      const email = await getPersonEmail(c.personId);
-      console.log("Comms Member: " + c.name + " → " + (email || "NOT FOUND"));
-      if (email) commsEmails.push(email);
-    }
-  }
+  // Keep checking for all-clear on later runs in the same window, after the
+  // status message has already gone out.
+  await runCompletionCheck(plan, items, teamMembers, emails, ctx);
 
-  // All recipients
-  const emails = [scEmail, ...proclaimEmails, ...commsEmails];
-  console.log("Total recipients: " + emails.filter(Boolean).length);
-
-  if (runDay === 5) await runFridayCheck(plan, items, teamMembers, emails);
-  if (runDay === 6) await runSaturdayCheck(plan, items, teamMembers, emails);
-
-  if (runCompletion || [5, 6].includes(runDay)) {
-    await runCompletionCheck(plan, items, teamMembers, emails);
-  }
+  if (!testMode && ctx.dirty) saveState(ctx.state);
 
   console.log("PCO Checker complete");
 }

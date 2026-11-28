@@ -2,16 +2,51 @@ name: VCBA PCO Sunday Readiness Checker
 
 on:
   schedule:
-    # Friday 8PM PDT (Sat 3AM UTC)
-    - cron: "0 3 * * 6"
-    # Saturday 2PM PDT (Sat 9PM UTC)
-    - cron: "0 21 * * 6"
+    # Friday 8:00pm America/Los_Angeles, both PST and PDT.
+    # 8:00pm PDT is 03:00 UTC Saturday; 8:00pm PST is 04:00 UTC Saturday.
+    # GitHub often starts a single cron hours late, and a late Saturday-UTC
+    # run used to look like Sunday. These fire from just before 8pm PDT
+    # through 6:00am PST so the first run that actually starts inside the
+    # Pacific window can send. pco-schedule.js sends the Friday message once.
+    - cron: "45 2 * * 6"          # 7:45pm PDT / 6:45pm PST — gate skips until 8pm
+    - cron: "*/15 3-4 * * 6"      # every 15 min across both 8:00pm instants
+    - cron: "0,15,30 5 * * 6"     # through 9:30pm PST
+    - cron: "0,30 6-13 * * 6"     # catch-up every 30 min until 6:00am PST
+    - cron: "0 14 * * 6"
+    # Saturday 2:00pm America/Los_Angeles.
+    # 2:00pm PDT is 21:00 UTC Saturday; 2:00pm PST is 22:00 UTC Saturday.
+    # Catch-up continues until 10:00pm PST (06:00 UTC Sunday). A run that
+    # starts after midnight UTC is still Saturday afternoon in Pacific time.
+    - cron: "45 20 * * 6"         # 1:45pm PDT / 12:45pm PST — gate skips until 2pm
+    - cron: "*/15 21-22 * * 6"    # every 15 min across both 2:00pm instants
+    - cron: "0,15,30 23 * * 6"    # through 3:30pm PST
+    - cron: "0,30 0-5 * * 0"      # catch-up every 30 min until 10:00pm PST
+    - cron: "0 6 * * 0"
   workflow_dispatch:
     inputs:
-      day_override:
-        description: "Override day (5=Fri, 6=Sat) for testing"
+      test_mode:
+        description: "Safe test: test Planning Center service, test email/Discord only. Bypasses the time gate and dedupe."
+        type: boolean
         required: false
-        default: ""
+        default: false
+      test_time:
+        description: "Slot to simulate when test mode is on"
+        type: choice
+        required: false
+        default: fri20
+        options:
+          - fri20
+          - sat14
+
+# One checker at a time so two late crons cannot both send before dedupe is saved.
+# Test runs use their own group and do not write that state.
+concurrency:
+  group: ${{ inputs.test_mode == true && 'pco-checker-test' || 'pco-checker' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
 
 jobs:
   check-pco:
@@ -25,14 +60,66 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Decide whether this run should check Planning Center
+        id: gate
+        env:
+          TEST_MODE: ${{ inputs.test_mode == true && 'true' || 'false' }}
+          TEST_TIME: ${{ inputs.test_time }}
+        run: node pco-tools/pco-schedule.js >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
+        if: steps.gate.outputs.run == 'true'
         run: npm install nodemailer
 
+      - name: Restore notify state
+        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.test != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .pco-notify-state/sent.json
+          key: pco-notify-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            pco-notify-state-
+
+      - name: Hash notify state before
+        id: state_before
+        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.test != 'true'
+        run: |
+          if [ -f .pco-notify-state/sent.json ]; then
+            echo "hash=$(sha256sum .pco-notify-state/sent.json | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          else
+            echo "hash=none" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run PCO Checker
+        if: steps.gate.outputs.run == 'true'
         env:
           PCO_APP_ID: ${{ secrets.PCO_APP_ID }}
           PCO_SECRET: ${{ secrets.PCO_SECRET }}
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          # Blank in test mode so a bug cannot post to the live channel.
+          DISCORD_WEBHOOK: ${{ inputs.test_mode != true && secrets.DISCORD_WEBHOOK || '' }}
+          DISCORD_WEBHOOK_TEST: ${{ secrets.DISCORD_WEBHOOK_TEST }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          DAY_OVERRIDE: ${{ github.event.inputs.day_override }}
+          TEST_EMAIL: ${{ secrets.TEST_EMAIL || vars.TEST_EMAIL }}
+          PCO_TEST_SERVICE_TYPE_ID: ${{ secrets.PCO_TEST_SERVICE_TYPE_ID || vars.PCO_TEST_SERVICE_TYPE_ID }}
+          TEST_MODE: ${{ inputs.test_mode == true && 'true' || 'false' }}
+          TEST_TIME: ${{ inputs.test_time }}
+          PCO_STATE_PATH: .pco-notify-state/sent.json
         run: node pco-tools/pco-checker.js
+
+      - name: Hash notify state after
+        id: state_after
+        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.test != 'true'
+        run: |
+          if [ -f .pco-notify-state/sent.json ]; then
+            echo "hash=$(sha256sum .pco-notify-state/sent.json | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          else
+            echo "hash=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save notify state
+        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.test != 'true' && steps.state_before.outputs.hash != steps.state_after.outputs.hash
+        uses: actions/cache/save@v4
+        with:
+          path: .pco-notify-state/sent.json
+          key: pco-notify-state-${{ github.run_id }}-${{ github.run_attempt }}

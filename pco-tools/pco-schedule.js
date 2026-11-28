@@ -1,0 +1,212 @@
+// Pacific schedule gate for the Sunday readiness checker.
+// GitHub cron is UTC-only and often starts late. Callers fire on several
+// UTC crons around each slot; this module decides, in America/Los_Angeles,
+// whether that run should send and which message it is.
+
+const TZ = "America/Los_Angeles";
+
+// Friday 8:00pm through Saturday 6:00am Pacific (catch-up if Actions is late).
+const FRIDAY_START_MIN = 20 * 60;
+const FRIDAY_END_NEXT_DAY_MIN = 6 * 60;
+// Saturday 2:00pm through Saturday 10:00pm Pacific.
+const SATURDAY_START_MIN = 14 * 60;
+const SATURDAY_END_MIN = 22 * 60;
+
+const TEST_TIMES = {
+  fri20: "friday",
+  sat14: "saturday",
+};
+
+function pacificParts(date) {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ,
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = {};
+  for (const p of fmt.formatToParts(date)) {
+    if (p.type !== "literal") parts[p.type] = p.value;
+  }
+  const weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  let hour = Number(parts.hour);
+  if (hour === 24) hour = 0;
+  const month = parts.month;
+  const day = parts.day;
+  const year = parts.year;
+  return {
+    weekday: weekdayMap[parts.weekday],
+    hour,
+    minute: Number(parts.minute),
+    dateKey: `${year}-${month}-${day}`,
+    label: `${year}-${month}-${day} ${String(hour).padStart(2, "0")}:${parts.minute} ${parts.weekday} PT`,
+  };
+}
+
+function shiftDateKey(dateKey, days) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return utc.toISOString().slice(0, 10);
+}
+
+function resolveSchedule(date = new Date()) {
+  const p = pacificParts(date);
+  const mins = p.hour * 60 + p.minute;
+  if (p.weekday === 5 && mins >= FRIDAY_START_MIN) {
+    return { slot: "friday", dateKey: p.dateKey, pacificLabel: p.label };
+  }
+  if (p.weekday === 6 && mins < FRIDAY_END_NEXT_DAY_MIN) {
+    return { slot: "friday", dateKey: shiftDateKey(p.dateKey, -1), pacificLabel: p.label };
+  }
+  if (p.weekday === 6 && mins >= SATURDAY_START_MIN && mins < SATURDAY_END_MIN) {
+    return { slot: "saturday", dateKey: p.dateKey, pacificLabel: p.label };
+  }
+  return { slot: null, dateKey: null, pacificLabel: p.label };
+}
+
+function slotStateKey(slot, dateKey) {
+  return `${slot}:${dateKey}`;
+}
+
+function emptyState() {
+  return { slots: {}, allclear: {} };
+}
+
+function wasSlotSent(state, slot, dateKey) {
+  return Boolean(state && state.slots && state.slots[slotStateKey(slot, dateKey)]);
+}
+
+function markSlotSent(state, slot, dateKey, iso) {
+  if (!state.slots) state.slots = {};
+  state.slots[slotStateKey(slot, dateKey)] = iso;
+  pruneState(state);
+}
+
+function wasAllClearSent(state, planId) {
+  return Boolean(state && state.allclear && state.allclear[String(planId)]);
+}
+
+function markAllClearSent(state, planId, iso) {
+  if (!state.allclear) state.allclear = {};
+  state.allclear[String(planId)] = iso;
+  pruneState(state);
+}
+
+function pruneState(state, now = new Date()) {
+  const cutoff = now.getTime() - 45 * 24 * 60 * 60 * 1000;
+  if (state.slots) {
+    for (const [key, iso] of Object.entries(state.slots)) {
+      const datePart = key.split(":")[1];
+      const stamp = datePart ? Date.parse(`${datePart}T00:00:00Z`) : Date.parse(iso);
+      if (!Number.isFinite(stamp) || stamp < cutoff) delete state.slots[key];
+    }
+  }
+  if (state.allclear) {
+    for (const [id, iso] of Object.entries(state.allclear)) {
+      const stamp = Date.parse(iso);
+      if (!Number.isFinite(stamp) || stamp < cutoff) delete state.allclear[id];
+    }
+  }
+}
+
+function prefixTest(subject, body) {
+  return {
+    subject: subject.startsWith("[TEST] ") ? subject : `[TEST] ${subject}`,
+    body: body.startsWith("[TEST] ") ? body : `[TEST] ${body}`,
+  };
+}
+
+// Test mode never falls back to production recipients or the production webhook.
+function notificationRecipients({ testMode, testEmail, emails }) {
+  if (testMode) return testEmail ? [testEmail] : [];
+  return (emails || []).filter(Boolean);
+}
+
+function discordWebhookFor({ testMode, productionWebhook, testWebhook }) {
+  if (testMode) return testWebhook || "";
+  return productionWebhook || "";
+}
+
+function serviceTypeFor({ testMode, testServiceTypeId, productionServiceTypeId }) {
+  if (testMode) {
+    const id = (testServiceTypeId || "").trim();
+    if (!id) {
+      throw new Error(
+        "TEST_MODE requires PCO_TEST_SERVICE_TYPE_ID (the test service type, not the live Sunday service)"
+      );
+    }
+    return id;
+  }
+  return productionServiceTypeId;
+}
+
+function resolveTestSlot(testTime) {
+  const slot = TEST_TIMES[testTime];
+  if (!slot) {
+    throw new Error("TEST_MODE requires TEST_TIME fri20 or sat14");
+  }
+  return slot;
+}
+
+function isTestMode(value) {
+  return value === "true";
+}
+
+module.exports = {
+  TZ,
+  TEST_TIMES,
+  pacificParts,
+  resolveSchedule,
+  slotStateKey,
+  emptyState,
+  wasSlotSent,
+  markSlotSent,
+  wasAllClearSent,
+  markAllClearSent,
+  pruneState,
+  prefixTest,
+  notificationRecipients,
+  discordWebhookFor,
+  serviceTypeFor,
+  resolveTestSlot,
+  isTestMode,
+};
+
+if (require.main === module) {
+  // Workflow gate. Stdout is appended to GITHUB_OUTPUT; logs go to stderr.
+  const testMode = isTestMode(process.env.TEST_MODE);
+  let run = false;
+  let slot = "";
+  let dateKey = "";
+  let label = "";
+  try {
+    if (testMode) {
+      slot = resolveTestSlot(process.env.TEST_TIME);
+      run = true;
+      label = `test ${process.env.TEST_TIME}`;
+    } else {
+      const decision = resolveSchedule(new Date());
+      label = decision.pacificLabel;
+      if (decision.slot) {
+        run = true;
+        slot = decision.slot;
+        dateKey = decision.dateKey;
+      }
+    }
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  console.error(`PCO schedule gate: ${label} run=${run} slot=${slot || "-"} date=${dateKey || "-"} test=${testMode}`);
+  process.stdout.write(
+    `run=${run ? "true" : "false"}\n` +
+      `slot=${slot}\n` +
+      `date=${dateKey}\n` +
+      `test=${testMode ? "true" : "false"}\n`
+  );
+}

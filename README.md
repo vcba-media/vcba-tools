@@ -27,22 +27,39 @@ vcba-tools/
 ## 🔧 Tools
 
 ### 📋 PCO Sunday Readiness Checker (`pco-checker.js`)
-Automatically checks Planning Center Online throughout the week to make sure all Sunday service content is submitted on time. Sends alerts via Discord and email to the Service Coordinator (SC).
+Automatically checks Planning Center Online so Sunday service content is submitted on time. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan.
 
-**Check Schedule:**
-| Day | What it checks |
+**Check schedule (America/Los_Angeles, PST and PDT):**
+
+| When | What it sends |
 |---|---|
-| Wednesday 9PM PT | Bible verses (Call to Worship, Tithes & Offerings, Benediction) |
-| Thursday 9PM PT | Songs (checks for 4 songs entered) |
-| Friday 8PM PT | Full status — verses + songs |
-| Saturday 2PM PT | Final sweep — verses, songs, announcements, sermon notes/slides |
-| Anytime | All-clear notification when everything is complete |
+| Friday 8:00pm | Full status — verses + songs |
+| Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides |
+| Once, during those same windows | All-clear when every required item is filled |
+
+GitHub schedules in UTC and often starts a job late. The workflow runs several times around each slot. The script uses Pacific time, sends each slot once, and still sends the Friday or Saturday message if a run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep).
 
 **Required GitHub Secrets:**
 - `PCO_APP_ID` — Planning Center API App ID
 - `PCO_SECRET` — Planning Center API Secret
 - `DISCORD_WEBHOOK` — Discord channel webhook URL
-- `GMAIL_APP_PASSWORD` — Gmail app password for email alerts
+- `GMAIL_APP_PASSWORD` — Gmail app password for `victorywebteam@gmail.com`
+
+### Safe test
+
+Test mode reads a separate Planning Center service type, skips the clock and the "already sent" record, and never emails the people on the plan. Messages are prefixed with `[TEST]`. Discord goes only to `DISCORD_WEBHOOK_TEST`. Email goes only to `TEST_EMAIL`. If either of those is missing, that channel is printed in the Actions log and nothing is sent there.
+
+Add these under **Settings → Secrets and variables → Actions** before running a test:
+
+| Name | Kind | Value |
+|---|---|---|
+| `PCO_TEST_SERVICE_TYPE_ID` | Variable or secret | `1846029` (service type "ZZ Test - Chat") |
+| `DISCORD_WEBHOOK_TEST` | Secret | Webhook for a test Discord channel |
+| `TEST_EMAIL` | Variable or secret | Mailbox that should receive the test |
+
+The test service needs an upcoming plan. The plan dated 2026-11-29 is the one this was set up against. A full plan also sends the all-clear message in the same run, prefixed with `[TEST]`, because test mode does not record that it already sent.
+
+Run it: **Actions → VCBA PCO Sunday Readiness Checker → Run workflow**. Set **test mode** on, and set **test time** to `fri20` (Friday 8pm message) or `sat14` (Saturday 2pm message). Leave test mode off to run the normal Pacific-time check, which does nothing outside those windows.
 
 ---
 
@@ -50,7 +67,7 @@ Automatically checks Planning Center Online throughout the week to make sure all
 A manual tool to inspect any PCO plan and see all its items in detail. Useful for troubleshooting or reviewing a specific Sunday's plan.
 
 **How to run:**
-Go to **Actions** → **VCBA PCO Item Inspector** → **Run workflow** → enter a Plan ID (or leave blank for default plans).
+Go to **Actions** → **VCBA PCO Item Inspector** → **Run workflow** → enter a Plan ID. Leaving it blank inspects two old plans (April 26 and May 31, 2026) hardcoded in `pco-inspector.js`. The inspector does not send notifications.
 
 ---
 
