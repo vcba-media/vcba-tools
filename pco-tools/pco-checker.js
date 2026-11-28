@@ -15,6 +15,7 @@ const {
   markAllClearSent,
   markSlotSent,
   notificationRecipients,
+  planAction,
   prefixTest,
   resolveSchedule,
   resolveTestSlot,
@@ -448,8 +449,12 @@ async function runCompletionCheck(plan, items, teamMembers, emails, ctx) {
     + "✅ Word (sermon notes/slides)\n\n"
     + "📋 SC (" + scName + "): OOS is ready — please notify Tech Team to start building the PP7 playlist.";
 
-  console.log("🟢 All content filled! Sending all-clear...");
-  const delivered = await notify(emails, subject, body);
+  console.log("All content filled. Sending all-clear.");
+  let recipients = emails;
+  if (!testMode && !(recipients || []).some(Boolean) && ctx.resolveEmails) {
+    recipients = await ctx.resolveEmails();
+  }
+  const delivered = await notify(recipients, subject, body);
   if (!testMode && delivered) {
     markAllClearSent(ctx.state, plan.id, new Date().toISOString());
     ctx.dirty = true;
@@ -502,36 +507,46 @@ async function main() {
     const decision = resolveSchedule(now);
     console.log("Pacific time: " + decision.pacificLabel);
     if (!decision.slot) {
-      console.log("Outside the Friday 8pm and Saturday 2pm Pacific windows — no notification");
+      console.log("Quiet hours (Sunday 9:00am through midnight Pacific) — no check");
       return;
     }
     slot = decision.slot;
     dateKey = decision.dateKey;
     serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
     ctx.state = loadState();
-    console.log("In " + slot + " window for " + dateKey);
+    console.log("Run kind: " + slot + " (" + dateKey + ")");
   }
 
   const plan = await getUpcomingSundayPlan();
   console.log("Next plan: " + plan.attributes.title + " — " + plan.attributes.sort_date);
 
+  const action = planAction({
+    slot,
+    dateKey,
+    planId: plan.id,
+    state: ctx.state,
+    testMode,
+  });
+  if (!action.sendStatus && !action.checkAllClear) {
+    console.log("All-clear already sent for plan " + plan.id + " — reminders not needed");
+    return;
+  }
+
   const items = await getPlanItems(plan.id);
   const teamMembers = await getPlanTeamMembers(plan.id);
 
-  let emails = [];
-  if (testMode) {
-    console.log("TEST MODE — not looking up assignee emails");
-  } else {
-    // SC
+  async function loadRecipientEmails() {
+    if (testMode) {
+      console.log("TEST MODE — not looking up assignee emails");
+      return [];
+    }
     const { name: scName, personId: scPersonId } = getSCInfo(teamMembers);
     console.log("SC: " + scName + " (ID: " + scPersonId + ")");
     const scEmail = scPersonId ? await getPersonEmail(scPersonId) : null;
     console.log("SC Email: " + (scEmail || "NOT FOUND"));
 
-    // All Proclaim people
-    const proclaimPeople = getProclaimInfoAll(teamMembers);
     const proclaimEmails = [];
-    for (const p of proclaimPeople) {
+    for (const p of getProclaimInfoAll(teamMembers)) {
       if (p.personId) {
         const email = await getPersonEmail(p.personId);
         console.log("Proclaim: " + p.name + " → " + (email || "NOT FOUND"));
@@ -539,10 +554,8 @@ async function main() {
       }
     }
 
-    // All Comms Member people
-    const commsPeople = getCommsMemberInfoAll(teamMembers);
     const commsEmails = [];
-    for (const c of commsPeople) {
+    for (const c of getCommsMemberInfoAll(teamMembers)) {
       if (c.personId) {
         const email = await getPersonEmail(c.personId);
         console.log("Comms Member: " + c.name + " → " + (email || "NOT FOUND"));
@@ -550,18 +563,23 @@ async function main() {
       }
     }
 
-    emails = [scEmail, ...proclaimEmails, ...commsEmails];
-    console.log("Total recipients: " + emails.filter(Boolean).length);
+    const found = [scEmail, ...proclaimEmails, ...commsEmails];
+    console.log("Total recipients: " + found.filter(Boolean).length);
+    return found;
   }
+  ctx.resolveEmails = loadRecipientEmails;
 
-  const alreadySent = !testMode && wasSlotSent(ctx.state, slot, dateKey);
-  if (alreadySent) {
+  let emails = [];
+  if (slot === "poll") {
+    console.log("Poll — no Friday or Saturday reminder. All-clear only if the plan is complete.");
+  } else if (!action.sendStatus) {
     console.log("Already sent " + slot + " for " + dateKey + " — skipping status message");
-  } else if (slot === "friday" || slot === "saturday") {
+  } else {
+    emails = await loadRecipientEmails();
     const delivered = slot === "friday"
       ? await runFridayCheck(plan, items, teamMembers, emails)
       : await runSaturdayCheck(plan, items, teamMembers, emails);
-    // A failed send stays unmarked so a later cron in the same window can retry.
+    // A failed send stays unmarked so a later run in the same window can retry.
     if (!testMode && delivered) {
       markSlotSent(ctx.state, slot, dateKey, new Date().toISOString());
       ctx.dirty = true;
@@ -569,9 +587,9 @@ async function main() {
     }
   }
 
-  // Keep checking for all-clear on later runs in the same window, after the
-  // status message has already gone out.
-  await runCompletionCheck(plan, items, teamMembers, emails, ctx);
+  if (action.checkAllClear) {
+    await runCompletionCheck(plan, items, teamMembers, emails, ctx);
+  }
 
   if (!testMode && ctx.dirty) saveState(ctx.state);
 

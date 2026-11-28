@@ -13,6 +13,7 @@ import {
   wasAllClearSent,
   wasSlotSent,
   emptyState,
+  planAction,
 } from "./pco-schedule.js";
 
 function at(iso) {
@@ -30,9 +31,9 @@ test("Friday 8:00pm Pacific is the Friday slot in both PST and PDT", () => {
   assert.equal(pdt.slot, "friday");
   assert.equal(pdt.dateKey, "2026-10-23");
 
-  // One minute early is outside the window (old PST cron was 7:00pm).
-  assert.equal(at("2026-11-21T03:59:00Z").slot, null);
-  assert.equal(at("2026-10-24T02:59:00Z").slot, null);
+  // One minute early is a poll, not the Friday reminder (old PST cron was 7:00pm).
+  assert.equal(at("2026-11-21T03:59:00Z").slot, "poll");
+  assert.equal(at("2026-10-24T02:59:00Z").slot, "poll");
 });
 
 test("a late Friday run still sends Friday, including the Nov 21 2:18am case", () => {
@@ -41,9 +42,9 @@ test("a late Friday run still sends Friday, including the Nov 21 2:18am case", (
   assert.equal(late.slot, "friday");
   assert.equal(late.dateKey, "2026-11-20");
 
-  // Window stays open through 5:59am Pacific and closes at 6:00am.
+  // Window stays open through 5:59am Pacific. 6:00am is a poll, not a second Friday.
   assert.equal(at("2026-11-21T13:59:00Z").slot, "friday");
-  assert.equal(at("2026-11-21T14:00:00Z").slot, null);
+  assert.equal(at("2026-11-21T14:00:00Z").slot, "poll");
 });
 
 test("Saturday 2:00pm Pacific is the Saturday slot, and a post-midnight-UTC delay still counts", () => {
@@ -57,17 +58,17 @@ test("Saturday 2:00pm Pacific is the Saturday slot, and a post-midnight-UTC dela
   assert.equal(pdt.slot, "saturday");
   assert.equal(pdt.dateKey, "2026-10-24");
 
-  // 1:00pm PST is the old cron after DST and must not send early.
-  assert.equal(at("2026-11-21T21:00:00Z").slot, null);
+  // 1:00pm PST is the old cron after DST. It may poll for all-clear, not the Saturday note.
+  assert.equal(at("2026-11-21T21:00:00Z").slot, "poll");
 
   // 2026-11-22T00:57:40Z is Sunday UTC / Sat 4:57pm PST. The run skipped because getDay() was 0.
   const delayed = at("2026-11-22T00:57:40Z");
   assert.equal(delayed.slot, "saturday");
   assert.equal(delayed.dateKey, "2026-11-21");
 
-  // Catch-up closes at 10:00pm Pacific.
+  // Catch-up closes at 10:00pm Pacific. Later Saturday night is a poll.
   assert.equal(at("2026-11-22T05:59:00Z").slot, "saturday");
-  assert.equal(at("2026-11-22T06:00:00Z").slot, null);
+  assert.equal(at("2026-11-22T06:00:00Z").slot, "poll");
 });
 
 test("DST transition weekends still use Pacific wall time", () => {
@@ -85,6 +86,97 @@ test("DST transition weekends still use Pacific wall time", () => {
   const satPdt = at("2026-10-31T21:00:00Z");
   assert.equal(satPdt.slot, "saturday");
   assert.equal(satPdt.dateKey, "2026-10-31");
+});
+
+test("poll covers the week and stops Sunday at 9:00am Pacific", () => {
+  // Monday 10:00am PST.
+  assert.equal(at("2026-11-23T18:00:00Z").slot, "poll");
+  // Thursday 3:00pm PDT.
+  assert.equal(at("2026-10-22T22:00:00Z").slot, "poll");
+  // Sunday 8:59am PST is still a poll. 9:00am is quiet in both PST and PDT.
+  assert.equal(at("2026-11-22T16:59:00Z").slot, "poll");
+  assert.equal(at("2026-11-22T17:00:00Z").slot, null);
+  assert.equal(at("2026-03-15T15:59:00Z").slot, "poll");
+  assert.equal(at("2026-03-15T16:00:00Z").slot, null);
+  // Sunday afternoon stays quiet.
+  assert.equal(at("2026-11-22T21:00:00Z").slot, null);
+});
+
+test("an all-clear already sent skips Friday and Saturday reminders", () => {
+  const state = emptyState();
+  markAllClearSent(state, "42", "2026-11-25T18:00:00Z");
+
+  const skipped = planAction({
+    slot: "friday",
+    dateKey: "2026-11-27",
+    planId: "42",
+    state,
+    testMode: false,
+  });
+  assert.equal(skipped.sendStatus, false);
+  assert.equal(skipped.checkAllClear, false);
+  assert.equal(skipped.reason, "allclear-already-sent");
+
+  const saturday = planAction({
+    slot: "saturday",
+    dateKey: "2026-11-28",
+    planId: "42",
+    state,
+    testMode: false,
+  });
+  assert.equal(saturday.reason, "allclear-already-sent");
+
+  const poll = planAction({
+    slot: "poll",
+    dateKey: "2026-11-25",
+    planId: "42",
+    state,
+    testMode: false,
+  });
+  assert.equal(poll.sendStatus, false);
+  assert.equal(poll.checkAllClear, false);
+
+  const otherPlan = planAction({
+    slot: "friday",
+    dateKey: "2026-11-27",
+    planId: "99",
+    state,
+    testMode: false,
+  });
+  assert.equal(otherPlan.sendStatus, true);
+  assert.equal(otherPlan.checkAllClear, true);
+  assert.equal(otherPlan.reason, "friday");
+});
+
+test("poll never sends a status reminder, and a sent slot still checks all-clear", () => {
+  const state = emptyState();
+  const poll = planAction({
+    slot: "poll",
+    dateKey: "2026-11-24",
+    planId: "7",
+    state,
+    testMode: false,
+  });
+  assert.deepEqual(
+    { sendStatus: poll.sendStatus, checkAllClear: poll.checkAllClear, reason: poll.reason },
+    { sendStatus: false, checkAllClear: true, reason: "poll" }
+  );
+
+  markSlotSent(state, "friday", "2026-11-27", "2026-11-28T04:05:00Z");
+  const again = planAction({
+    slot: "friday",
+    dateKey: "2026-11-27",
+    planId: "7",
+    state,
+    testMode: false,
+  });
+  assert.equal(again.sendStatus, false);
+  assert.equal(again.checkAllClear, true);
+  assert.equal(again.reason, "status-already-sent");
+
+  const quiet = planAction({ slot: null, dateKey: null, planId: "7", state, testMode: false });
+  assert.equal(quiet.reason, "quiet");
+  assert.equal(quiet.checkAllClear, false);
 });
 
 test("slot dedupe is per Pacific date and all-clear is per plan", () => {
@@ -178,6 +270,7 @@ test("test mode cannot select production recipients, webhook, or service type", 
 
   assert.equal(resolveTestSlot("fri20"), "friday");
   assert.equal(resolveTestSlot("sat14"), "saturday");
+  assert.equal(resolveTestSlot("poll"), "poll");
   assert.throws(() => resolveTestSlot("sun"));
 });
 
