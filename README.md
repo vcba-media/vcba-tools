@@ -27,22 +27,44 @@ vcba-tools/
 ## 🔧 Tools
 
 ### 📋 PCO Sunday Readiness Checker (`pco-checker.js`)
-Automatically checks Planning Center Online throughout the week to make sure all Sunday service content is submitted on time. Sends alerts via Discord and email to the Service Coordinator (SC).
+Automatically checks Planning Center Online so Sunday service content is submitted on time. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan.
 
-**Check Schedule:**
-| Day | What it checks |
+**Check schedule (America/Los_Angeles, PST and PDT):**
+
+| When | What it sends |
 |---|---|
-| Wednesday 9PM PT | Bible verses (Call to Worship, Tithes & Offerings, Benediction) |
-| Thursday 9PM PT | Songs (checks for 4 songs entered) |
-| Friday 8PM PT | Full status — verses + songs |
-| Saturday 2PM PT | Final sweep — verses, songs, announcements, sermon notes/slides |
-| Anytime | All-clear notification when everything is complete |
+| Friday 8:00pm | Full status — verses + songs |
+| Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides |
+| Once, during those same windows | All-clear when every required item is filled |
 
-**Required GitHub Secrets:**
+GitHub schedules in UTC and often starts a job late. The workflow runs several times around each slot. The script uses Pacific time, sends each slot once, and still sends the Friday or Saturday message if a run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep).
+
+Scheduled runs use the **production** environment. A manual run with test mode on uses the **test** environment. If a name is not set on that environment yet, GitHub uses the repository secret or variable with the same name.
+
+**Production environment**
+
 - `PCO_APP_ID` — Planning Center API App ID
 - `PCO_SECRET` — Planning Center API Secret
-- `DISCORD_WEBHOOK` — Discord channel webhook URL
-- `GMAIL_APP_PASSWORD` — Gmail app password for email alerts
+- `DISCORD_WEBHOOK` — live Discord channel webhook URL
+- `GMAIL_APP_PASSWORD` — Gmail app password for `victorywebteam@gmail.com`
+
+**Test environment**
+
+- `PCO_APP_ID` and `PCO_SECRET` — same Planning Center app as production
+- `GMAIL_APP_PASSWORD` — same mailbox; without it the test email is not sent
+- `PCO_TEST_SERVICE_TYPE_ID` — `1846029` (service type "ZZ Test - Chat"). Secret or variable.
+- `DISCORD_WEBHOOK_TEST` — webhook for a test Discord channel
+- `TEST_EMAIL` — mailbox that should receive the test. Secret or variable.
+
+Do not put the live `DISCORD_WEBHOOK` on the test environment. Test mode does not send to it.
+
+### Safe test
+
+Test mode reads the test service type, skips the clock and the "already sent" record, and never emails the people on the plan. Messages are prefixed with `[TEST]`. Discord goes only to `DISCORD_WEBHOOK_TEST`. Email goes only to `TEST_EMAIL`. If either of those is missing, that channel is printed in the Actions log and nothing is sent there.
+
+The test service needs an upcoming plan. The plan dated 2026-11-29 is the one this was set up against. A full plan also sends the all-clear message in the same run, prefixed with `[TEST]`, because test mode does not record that it already sent.
+
+How volunteers run it is under **Making changes** below. Leave test mode off only for a real check from `main`. Outside the Friday and Saturday windows that run sends nothing.
 
 ---
 
@@ -50,7 +72,7 @@ Automatically checks Planning Center Online throughout the week to make sure all
 A manual tool to inspect any PCO plan and see all its items in detail. Useful for troubleshooting or reviewing a specific Sunday's plan.
 
 **How to run:**
-Go to **Actions** → **VCBA PCO Item Inspector** → **Run workflow** → enter a Plan ID (or leave blank for default plans).
+Go to **Actions** → **VCBA PCO Item Inspector** → **Run workflow** → enter a Plan ID. It uses the production environment and does not send notifications. Leaving the plan id blank inspects two old plans (April 26 and May 31, 2026) hardcoded in `pco-inspector.js`.
 
 ---
 
@@ -83,6 +105,23 @@ This repo is hosted via GitHub Pages. Visit the live site to access all tools fr
 
 ## 🔑 Setup
 
-1. Add the required secrets under **Settings → Secrets and variables → Actions**
-2. The PCO checker will run automatically on schedule
-3. The PCO inspector can be triggered manually under **Actions**
+1. Create Actions environments named `test` and `production` (owner steps are in the pull request).
+2. Add the secrets listed above to each environment. Repository secrets with the same names keep working until the environment copies exist.
+3. The PCO checker runs on its own on `main`. The PCO inspector is manual under **Actions** and uses the production environment.
+
+---
+
+## Making changes
+
+`main` is what sends the Friday and Saturday notifications. Edit on `dev`, prove it in test mode, then open a pull request into `main`. Do not push commits straight to `main`.
+
+1. Check out `dev`, update it, and make the change. Push to `dev`.
+2. On GitHub, open **Actions → VCBA PCO Sunday Readiness Checker → Run workflow**.
+3. Choose the branch **dev**. Turn **test mode** on. Set **test time** to `fri20` (Friday message) or `sat14` (Saturday message). Start the run.
+4. Check the test Discord channel and the `TEST_EMAIL` inbox. The message starts with `[TEST]`. If a secret is missing, the Actions log prints that channel and does not send it.
+5. Open a pull request from **dev** into **main**.
+6. Merge the pull request. That merge is how the change gets onto `main`.
+
+Run the checker from `dev` with test mode on. Test mode off uses the production environment and can email the live team when the clock is inside a send window.
+
+`dev` started as a copy of `main` from before the schedule fix. After that fix is merged, merge `main` into `dev` once so `dev` includes test mode.

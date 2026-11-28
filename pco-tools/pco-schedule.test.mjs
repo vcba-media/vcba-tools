@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import {
+  discordWebhookFor,
+  markAllClearSent,
+  markSlotSent,
+  notificationRecipients,
+  prefixTest,
+  resolveSchedule,
+  resolveTestSlot,
+  serviceTypeFor,
+  wasAllClearSent,
+  wasSlotSent,
+  emptyState,
+} from "./pco-schedule.js";
+
+function at(iso) {
+  return resolveSchedule(new Date(iso));
+}
+
+test("Friday 8:00pm Pacific is the Friday slot in both PST and PDT", () => {
+  // Fri 2026-11-20 20:00 PST = Sat 04:00 UTC. UTC getDay() is Saturday.
+  const pst = at("2026-11-21T04:00:00Z");
+  assert.equal(pst.slot, "friday");
+  assert.equal(pst.dateKey, "2026-11-20");
+
+  // Fri 2026-10-23 20:00 PDT = Sat 03:00 UTC. This run used to send FINAL SWEEP.
+  const pdt = at("2026-10-24T03:00:00Z");
+  assert.equal(pdt.slot, "friday");
+  assert.equal(pdt.dateKey, "2026-10-23");
+
+  // One minute early is outside the window (old PST cron was 7:00pm).
+  assert.equal(at("2026-11-21T03:59:00Z").slot, null);
+  assert.equal(at("2026-10-24T02:59:00Z").slot, null);
+});
+
+test("a late Friday run still sends Friday, including the Nov 21 2:18am case", () => {
+  // 2026-11-21T10:18:51Z was Sat 2:18am PST and sent FINAL SWEEP.
+  const late = at("2026-11-21T10:18:51Z");
+  assert.equal(late.slot, "friday");
+  assert.equal(late.dateKey, "2026-11-20");
+
+  // Window stays open through 5:59am Pacific and closes at 6:00am.
+  assert.equal(at("2026-11-21T13:59:00Z").slot, "friday");
+  assert.equal(at("2026-11-21T14:00:00Z").slot, null);
+});
+
+test("Saturday 2:00pm Pacific is the Saturday slot, and a post-midnight-UTC delay still counts", () => {
+  // Sat 2026-11-21 14:00 PST = 22:00 UTC.
+  const pst = at("2026-11-21T22:00:00Z");
+  assert.equal(pst.slot, "saturday");
+  assert.equal(pst.dateKey, "2026-11-21");
+
+  // Sat 2026-10-24 14:00 PDT = 21:00 UTC.
+  const pdt = at("2026-10-24T21:00:00Z");
+  assert.equal(pdt.slot, "saturday");
+  assert.equal(pdt.dateKey, "2026-10-24");
+
+  // 1:00pm PST is the old cron after DST and must not send early.
+  assert.equal(at("2026-11-21T21:00:00Z").slot, null);
+
+  // 2026-11-22T00:57:40Z is Sunday UTC / Sat 4:57pm PST. The run skipped because getDay() was 0.
+  const delayed = at("2026-11-22T00:57:40Z");
+  assert.equal(delayed.slot, "saturday");
+  assert.equal(delayed.dateKey, "2026-11-21");
+
+  // Catch-up closes at 10:00pm Pacific.
+  assert.equal(at("2026-11-22T05:59:00Z").slot, "saturday");
+  assert.equal(at("2026-11-22T06:00:00Z").slot, null);
+});
+
+test("DST transition weekends still use Pacific wall time", () => {
+  // 2026-03-08 is the spring-forward Sunday. Friday Mar 6 8:00pm is still PST (UTC-8).
+  const before = at("2026-03-07T04:00:00Z");
+  assert.equal(before.slot, "friday");
+  assert.equal(before.dateKey, "2026-03-06");
+
+  // Friday Mar 13 8:00pm is PDT (UTC-7) = Sat 03:00 UTC.
+  const after = at("2026-03-14T03:00:00Z");
+  assert.equal(after.slot, "friday");
+  assert.equal(after.dateKey, "2026-03-13");
+
+  // Fall-back Sunday is 2026-11-01. Saturday Oct 31 2:00pm PDT is still before the change.
+  const satPdt = at("2026-10-31T21:00:00Z");
+  assert.equal(satPdt.slot, "saturday");
+  assert.equal(satPdt.dateKey, "2026-10-31");
+});
+
+test("slot dedupe is per Pacific date and all-clear is per plan", () => {
+  const state = emptyState();
+  assert.equal(wasSlotSent(state, "friday", "2026-11-20"), false);
+  markSlotSent(state, "friday", "2026-11-20", "2026-11-21T04:05:00Z");
+  assert.equal(wasSlotSent(state, "friday", "2026-11-20"), true);
+  assert.equal(wasSlotSent(state, "friday", "2026-11-27"), false);
+  assert.equal(wasSlotSent(state, "saturday", "2026-11-21"), false);
+
+  assert.equal(wasAllClearSent(state, "99"), false);
+  markAllClearSent(state, "99", "2026-11-21T04:06:00Z");
+  assert.equal(wasAllClearSent(state, "99"), true);
+  assert.equal(wasAllClearSent(state, "100"), false);
+});
+
+test("test mode cannot select production recipients, webhook, or service type", () => {
+  assert.deepEqual(
+    notificationRecipients({
+      testMode: true,
+      testEmail: "owner@example.com",
+      emails: ["volunteer@example.com"],
+    }),
+    ["owner@example.com"]
+  );
+  assert.deepEqual(
+    notificationRecipients({
+      testMode: true,
+      testEmail: "",
+      emails: ["volunteer@example.com"],
+    }),
+    []
+  );
+  assert.deepEqual(
+    notificationRecipients({
+      testMode: false,
+      testEmail: "owner@example.com",
+      emails: ["sc@example.com", null, "tech@example.com"],
+    }),
+    ["sc@example.com", "tech@example.com"]
+  );
+
+  assert.equal(
+    discordWebhookFor({
+      testMode: true,
+      productionWebhook: "https://discord.example/prod",
+      testWebhook: "https://discord.example/test",
+    }),
+    "https://discord.example/test"
+  );
+  assert.equal(
+    discordWebhookFor({
+      testMode: true,
+      productionWebhook: "https://discord.example/prod",
+      testWebhook: "",
+    }),
+    ""
+  );
+  assert.equal(
+    discordWebhookFor({
+      testMode: false,
+      productionWebhook: "https://discord.example/prod",
+      testWebhook: "",
+    }),
+    "https://discord.example/prod"
+  );
+
+  assert.equal(
+    serviceTypeFor({
+      testMode: true,
+      testServiceTypeId: "1846029",
+      productionServiceTypeId: "1723712",
+    }),
+    "1846029"
+  );
+  assert.throws(() =>
+    serviceTypeFor({
+      testMode: true,
+      testServiceTypeId: "  ",
+      productionServiceTypeId: "1723712",
+    })
+  );
+  assert.equal(
+    serviceTypeFor({
+      testMode: false,
+      testServiceTypeId: "1846029",
+      productionServiceTypeId: "1723712",
+    }),
+    "1723712"
+  );
+
+  assert.equal(resolveTestSlot("fri20"), "friday");
+  assert.equal(resolveTestSlot("sat14"), "saturday");
+  assert.throws(() => resolveTestSlot("sun"));
+});
+
+test("test prefix is applied once", () => {
+  const once = prefixTest("📋 VCBA Friday Status — Nov 29", "📋 VCBA Sunday Readiness");
+  assert.equal(once.subject, "[TEST] 📋 VCBA Friday Status — Nov 29");
+  assert.equal(once.body, "[TEST] 📋 VCBA Sunday Readiness");
+  const twice = prefixTest(once.subject, once.body);
+  assert.equal(twice.subject, once.subject);
+  assert.equal(twice.body, once.body);
+});
+
+test("workflows select test or production and still read secrets", () => {
+  const checker = fs.readFileSync(new URL("../.github/workflows/pco-checker.yml", import.meta.url), "utf8");
+  const inspector = fs.readFileSync(new URL("../.github/workflows/pco-inspector.yml", import.meta.url), "utf8");
+  assert.match(checker, /environment: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.test_mode == true && 'test' \|\| 'production' \}\}/);
+  assert.match(checker, /secrets\.PCO_APP_ID/);
+  assert.match(checker, /secrets\.DISCORD_WEBHOOK_TEST/);
+  assert.match(checker, /secrets\.TEST_EMAIL \|\| vars\.TEST_EMAIL/);
+  assert.match(inspector, /environment: production/);
+  assert.match(inspector, /secrets\.PCO_APP_ID/);
+  assert.match(inspector, /secrets\.PCO_SECRET/);
+});
+
+test("checker no longer uses UTC getDay to pick the message", () => {
+  const src = fs.readFileSync(new URL("./pco-checker.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /getDay\s*\(/);
+  assert.match(src, /resolveSchedule/);
+  assert.match(src, /PCO_TEST_SERVICE_TYPE_ID/);
+  assert.match(src, /DISCORD_WEBHOOK_TEST/);
+  assert.match(src, /prefixTest/);
+  assert.doesNotMatch(src, /\/tmp\/vcba_allclear_/);
+});
