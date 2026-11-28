@@ -51,6 +51,11 @@ permissions:
 jobs:
   check-pco:
     runs-on: ubuntu-latest
+    # Scheduled runs have no inputs, so they always select production.
+    # A manual run selects test only when test mode is on.
+    # Environment secrets override repository secrets of the same name.
+    # Repository secrets still apply until those environment secrets exist.
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.test_mode == true && 'test' || 'production' }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -94,6 +99,7 @@ jobs:
       - name: Run PCO Checker
         if: steps.gate.outputs.run == 'true'
         env:
+          # secrets.* is the environment value when set, otherwise the repository value.
           PCO_APP_ID: ${{ secrets.PCO_APP_ID }}
           PCO_SECRET: ${{ secrets.PCO_SECRET }}
           # Blank in test mode so a bug cannot post to the live channel.

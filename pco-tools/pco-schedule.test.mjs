@@ -190,6 +190,18 @@ test("test prefix is applied once", () => {
   assert.equal(twice.body, once.body);
 });
 
+test("workflows select test or production and still read secrets", () => {
+  const checker = fs.readFileSync(new URL("../.github/workflows/pco-checker.yml", import.meta.url), "utf8");
+  const inspector = fs.readFileSync(new URL("../.github/workflows/pco-inspector.yml", import.meta.url), "utf8");
+  assert.match(checker, /environment: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.test_mode == true && 'test' \|\| 'production' \}\}/);
+  assert.match(checker, /secrets\.PCO_APP_ID/);
+  assert.match(checker, /secrets\.DISCORD_WEBHOOK_TEST/);
+  assert.match(checker, /secrets\.TEST_EMAIL \|\| vars\.TEST_EMAIL/);
+  assert.match(inspector, /environment: production/);
+  assert.match(inspector, /secrets\.PCO_APP_ID/);
+  assert.match(inspector, /secrets\.PCO_SECRET/);
+});
+
 test("checker no longer uses UTC getDay to pick the message", () => {
   const src = fs.readFileSync(new URL("./pco-checker.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /getDay\s*\(/);

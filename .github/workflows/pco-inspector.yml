@@ -11,6 +11,9 @@ on:
 jobs:
   inspect:
     runs-on: ubuntu-latest
+    # Reads the live service type. Environment secrets override repository
+    # secrets of the same name; repository secrets still apply until then.
+    environment: production
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -22,6 +25,7 @@ jobs:
 
       - name: Run PCO Inspector
         env:
+          # secrets.* is the production environment value when set, otherwise the repository value.
           PCO_APP_ID: ${{ secrets.PCO_APP_ID }}
           PCO_SECRET: ${{ secrets.PCO_SECRET }}
           PLAN_ID: ${{ github.event.inputs.plan_id }}
