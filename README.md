@@ -2,6 +2,8 @@
 
 Tools to help the VCBA (Victory Christian Baptist Academy) tech and worship team manage Sunday services through Planning Center Online (PCO) and ProPresenter 7.
 
+The Sunday readiness checker is explained for volunteers in [How it works](docs/HOW-IT-WORKS.md).
+
 ---
 
 ## 📁 Project Structure
@@ -9,6 +11,8 @@ Tools to help the VCBA (Victory Christian Baptist Academy) tech and worship team
 ```
 vcba-tools/
 ├── index.html              — Main landing page / service playbook
+├── docs/
+│   └── HOW-IT-WORKS.md     — Volunteer guide to the Sunday checker
 ├── pco-tools/
 │   ├── pco-checker.js      — Automated Sunday readiness checker
 │   ├── pco-inspector.js    — Manual PCO plan inspector
@@ -27,7 +31,7 @@ vcba-tools/
 ## 🔧 Tools
 
 ### 📋 PCO Sunday Readiness Checker (`pco-checker.js`)
-Automatically checks Planning Center Online so Sunday service content is submitted on time. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan.
+Automatically checks Planning Center Online so Sunday service content is submitted on time. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan. When it runs, who receives a test, and how to change it safely are in [How it works](docs/HOW-IT-WORKS.md).
 
 **Check schedule (America/Los_Angeles, PST and PDT):**
 
@@ -53,14 +57,14 @@ Scheduled runs use the **production** environment. A manual run with test mode o
 - `PCO_APP_ID` and `PCO_SECRET` — same Planning Center app as production
 - `GMAIL_APP_PASSWORD` — same mailbox; without it the test email is not sent
 - `PCO_TEST_SERVICE_TYPE_ID` — `1846029` (service type "ZZ Test - Chat"). Secret or variable.
-- `DISCORD_WEBHOOK_TEST` — webhook for a test Discord channel
 - `TEST_EMAIL` — mailbox that should receive the test. Secret or variable.
+- `DISCORD_WEBHOOK_TEST` — leave this unset. Test mode prints the Discord note in the Actions log and does not post it.
 
 Do not put the live `DISCORD_WEBHOOK` on the test environment. Test mode does not send to it.
 
 ### Safe test
 
-Test mode reads the test service type, skips the clock and the "already sent" record, and never emails the people on the plan. Messages are prefixed with `[TEST]`. Discord goes only to `DISCORD_WEBHOOK_TEST`. Email goes only to `TEST_EMAIL`. If either of those is missing, that channel is printed in the Actions log and nothing is sent there.
+Test mode reads the test service type, skips the clock and the "already sent" record, and never emails the people on the plan. Messages are prefixed with `[TEST]`. Email goes only to `TEST_EMAIL`. Discord is printed in the Actions log because `DISCORD_WEBHOOK_TEST` is left unset. If `TEST_EMAIL` is missing, the email is printed in the log and not sent.
 
 The test service needs an upcoming plan. The plan dated 2026-11-29 is the one this was set up against. A full plan also sends the all-clear message in the same run, prefixed with `[TEST]`, because test mode does not record that it already sent.
 
@@ -105,7 +109,7 @@ This repo is hosted via GitHub Pages. Visit the live site to access all tools fr
 
 ## 🔑 Setup
 
-1. Create Actions environments named `test` and `production` (owner steps are in the pull request).
+1. Create Actions environments named `test` and `production`. Which values go where, and where to copy them from, is in [How it works](docs/HOW-IT-WORKS.md).
 2. Add the secrets listed above to each environment. Repository secrets with the same names keep working until the environment copies exist.
 3. The PCO checker runs on its own on `main`. The PCO inspector is manual under **Actions** and uses the production environment.
 
@@ -113,15 +117,13 @@ This repo is hosted via GitHub Pages. Visit the live site to access all tools fr
 
 ## Making changes
 
-`main` is what sends the Friday and Saturday notifications. Edit on `dev`, prove it in test mode, then open a pull request into `main`. Do not push commits straight to `main`.
+`main` is what sends the Friday and Saturday notifications. Edit on `dev`, prove it in test mode, then open a pull request into `main`. Do not push commits straight to `main`. The step-by-step, including the test-mode checkbox and how to line `dev` up with `main` afterward, is in [How it works](docs/HOW-IT-WORKS.md).
 
 1. Check out `dev`, update it, and make the change. Push to `dev`.
 2. On GitHub, open **Actions → VCBA PCO Sunday Readiness Checker → Run workflow**.
 3. Choose the branch **dev**. Turn **test mode** on. Set **test time** to `fri20` (Friday message) or `sat14` (Saturday message). Start the run.
-4. Check the test Discord channel and the `TEST_EMAIL` inbox. The message starts with `[TEST]`. If a secret is missing, the Actions log prints that channel and does not send it.
+4. Check the `TEST_EMAIL` inbox and the Actions log. The message starts with `[TEST]`. Test Discord is not posted; the log prints that note because `DISCORD_WEBHOOK_TEST` is left unset.
 5. Open a pull request from **dev** into **main**.
 6. Merge the pull request. That merge is how the change gets onto `main`.
 
 Run the checker from `dev` with test mode on. Test mode off uses the production environment and can email the live team when the clock is inside a send window.
-
-`dev` started as a copy of `main` from before the schedule fix. After that fix is merged, merge `main` into `dev` once so `dev` includes test mode.
