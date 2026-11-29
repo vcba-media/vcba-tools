@@ -8,17 +8,20 @@ The full story is below. Start with the one-page sheet.
 
 ## Quick reference
 
-**What it does.** On Friday night and Saturday afternoon (Pacific time) it looks at the next Sunday plan in Planning Center. It emails the service coordinator, the Technical team Proclaim people, and the Communications members on that plan, and it posts the same note in Discord.
+**What it does.** It looks at the next Sunday plan in Planning Center. It emails the service coordinator, the Technical team Proclaim people, and the Communications members on that plan, and it posts the same note in Discord `#service-updates`.
 
-**When a real message goes out.**
+**Send policy, per Sunday plan.**
 
-| Message | Sends once, starting | Last chance that weekend |
+| Message | When | How many times |
 |---|---|---|
-| Friday status (verses and songs) | Friday 8:00pm Pacific | Saturday 6:00am Pacific |
-| Saturday final sweep (verses, songs, announcements, sermon) | Saturday 2:00pm Pacific | Saturday 10:00pm Pacific |
-| All-clear (everything required is filled) | During either window above, once per Sunday plan | Same windows |
+| Friday status (verses and songs) | Friday 8:00pm Pacific, through Saturday 6:00am if the first try is late | Once. Skipped if the all-clear for this plan already went out. |
+| Saturday final sweep | Saturday 2:00pm Pacific, through Saturday 10:00pm if the first try is late | Once. Skipped if the all-clear for this plan already went out. |
+| All-clear (required items are filled) | Any poll from Monday 12:00am through Sunday 8:59am Pacific, and also during the Friday and Saturday windows | Once. After it sends, Friday and Saturday reminders for that plan are skipped. |
+| Nothing | Sunday 9:00am through midnight Pacific | The checker does not even call Planning Center. |
 
-GitHub tries many times around those hours because its clock is often late. The checker still sends each message only once. A late try does not change Friday into Saturday.
+A poll that finds missing items sends nothing. It does not post a "still waiting" note.
+
+The on-time pings come from cron-job.org (Friday 8:01pm, Saturday 2:01pm, and hourly at :05). GitHub's own timers are only a backup. Each reminder still goes out once. A late try does not turn Friday into Saturday.
 
 **Two rooms.**
 
@@ -31,7 +34,7 @@ GitHub tries many times around those hours because its clock is often late. The 
 
 1. Edit on the `dev` branch. Do not push straight to `main`.
 2. Actions → **VCBA PCO Sunday Readiness Checker** → **Run workflow**.
-3. Branch: **dev**. Turn **test mode** on (the checkbox). Pick `fri20` or `sat14`.
+3. Branch: **dev**. Turn **test mode** on (the checkbox). Pick `fri20`, `sat14`, or `poll` (all-clear only).
 4. Read the test email and the Actions log. The subject and the note start with `[TEST]`.
 5. Open a pull request from `dev` into `main`, then merge it.
 
@@ -49,23 +52,23 @@ GitHub tries many times around those hours because its clock is often late. The 
 
 The checker looks at the next upcoming plan for the Sunday service in Planning Center. It does not change the plan. It only reports what is filled in.
 
-**Friday 8:00pm Pacific** is the status check. It reports the Call to Worship verse, the Tithes and Offerings verse, the Benediction verse, and whether four songs are in. The note is titled like "VCBA Friday Status".
+**Friday 8:00pm Pacific** is the status check. It reports the Call to Worship verse, the Tithes and Offerings verse, the Benediction verse, and whether four songs are in. The note is titled like "VCBA Friday Status". If the all-clear for this same plan was already sent earlier in the week, this run stays quiet.
 
-**Saturday 2:00pm Pacific** is the final sweep. It reports those same items, plus the announcement and the sermon notes or slides (the Word). A special announcement is optional and does not block the all-clear. The note is titled like "VCBA Saturday Final Check" and the body says **FINAL SWEEP**.
+**Saturday 2:00pm Pacific** is the final sweep. It reports those same items, plus the announcement and the sermon notes or slides (the Word). A special announcement is optional and does not block the all-clear. The note is titled like "VCBA Saturday Final Check" and the body says **FINAL SWEEP**. It also stays quiet when the all-clear for this plan was already sent.
 
-**All-clear** goes out once, during one of those two windows, when the required items are all filled. It tells the service coordinator that the order of service is ready for the tech team to build. If the plan is not ready yet, that run says so in the log and stays quiet.
+**All-clear** goes out once, as soon as the required items are filled, from Monday morning through Sunday 8:59am Pacific. It tells the service coordinator that the order of service is ready for the tech team to build. After that one note, the Friday and Saturday reminders for that plan are not sent. A plan that is not ready produces no message at all. The log says the items are not filled yet.
 
-### Why it tries more than once
+**Polls** are the checks between the two reminders: Monday through Friday before 8:00pm, Saturday morning until 2:00pm, and Saturday 10:00pm through Sunday 8:59am. A poll only looks for the all-clear. **Sunday 9:00am through midnight** the checker does not run a real check. That keeps it from treating the following Sunday as if it were this week, and it keeps the job short.
 
-GitHub's timer is in Universal time, and it often starts a job minutes or hours late. One timer at exactly 8:00pm was missing the window, or sending the Saturday note on Friday.
+### What starts the checker
 
-The checker now wakes up many times around each target. The first wake-up that lands inside the Pacific window sends the message. The ones before 8:00pm or before 2:00pm do nothing. The ones after a successful send skip that status note.
+cron-job.org is the clock that is supposed to hit on time. It calls GitHub with no extra options, which is the same as a normal production run: Pacific time decides Friday, Saturday, or poll, and the "already sent" memory stops repeats.
 
-The Friday window stays open until **Saturday 6:00am Pacific**, so a late GitHub start can still send the Friday note. The Saturday window stays open until **Saturday 10:00pm Pacific**. After those cutoffs, that slot waits until next week.
+GitHub's own timers are the backup if cron-job.org is down. They are fewer than before: a handful of tries across each reminder window, plus a poll about every three hours. The first try that lands inside the window sends. Later tries see "already sent" and do not repeat the note.
 
 Daylight saving does not change the Pacific clock. 8:00pm and 2:00pm mean Pacific time in both summer and winter.
 
-If the plan becomes complete later in the same window, a later wake-up can still send the all-clear. It will not send the Friday or Saturday status note a second time.
+The Friday window stays open until **Saturday 6:00am Pacific**. The Saturday window stays open until **Saturday 10:00pm Pacific**. After that, a late backup try will not send that reminder. It can still send the all-clear if the plan is full and that note has not gone out yet.
 
 ---
 
@@ -196,18 +199,80 @@ When you rotate again later, repeat the same order: new value first, prove it wi
 
 ---
 
+## The outside timer (cron-job.org)
+
+Create three jobs on [cron-job.org](https://cron-job.org). Each one asks GitHub to start the checker. The time zone on every job is **America/Los_Angeles**. A success is HTTP **204** with an empty body. GitHub starts the run a moment later. 204 does not mean the email already went out. It means GitHub accepted the request.
+
+### The token, once
+
+1. Sign in to GitHub as someone with admin on `vcba-media/vcba-tools`.
+2. Open [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new) (fine-grained token, not the classic kind).
+3. Name it something you will recognize, such as `cron-job.org checker`.
+4. Resource owner: **vcba-media**.
+5. Repository access: **Only select repositories**, and choose **vcba-tools** only.
+6. Permissions: **Actions** → **Read and write**. Leave everything else at No access.
+7. Expiration: **1 year** (the longest custom date GitHub offers around a year). Put a reminder on the church calendar for two weeks before that date.
+8. Generate the token and copy it once. GitHub will not show it again. Store it in the cron-job.org jobs, not in this repository and not in a chat.
+
+### The three jobs
+
+For each job: URL method **POST**, URL
+
+`https://api.github.com/repos/vcba-media/vcba-tools/actions/workflows/pco-checker.yml/dispatches`
+
+Request body, exactly:
+
+```json
+{"ref":"main"}
+```
+
+Headers:
+
+| Header | Value |
+|---|---|
+| `Authorization` | `Bearer ` then the token, one space after Bearer |
+| `Accept` | `application/vnd.github+json` |
+| `X-GitHub-Api-Version` | `2022-11-28` |
+| `Content-Type` | `application/json` |
+
+Do not turn on test mode. Do not add a `test_time`. An empty inputs list is a real production run.
+
+| Job | Schedule | Why |
+|---|---|---|
+| Friday reminder | Friday at **20:01** | One minute after 8:00pm, so the checker is inside the Friday window |
+| Saturday reminder | Saturday at **14:01** | One minute after 2:00pm |
+| Hourly poll | Every hour at **minute 05** | Looks for an early all-clear. Sunday after 9:00am the run stops immediately and sends nothing |
+
+Save each job and use cron-job.org's "Run now" once. You want **204**. Then open GitHub → Actions and confirm a run appeared.
+
+### When the call fails
+
+| Code | What it usually means |
+|---|---|
+| 401 | The token is missing, mistyped, revoked, or expired. The header must be `Bearer` plus a space plus the token. |
+| 403 | The token cannot start Actions. Check that Actions is Read and write, the owner is vcba-media, and the only repo is vcba-tools. |
+| 404 | The URL is wrong, or the token cannot see the repo. A fine-grained token often returns 404 instead of 403 when the repo was not included. |
+| 422 | The body is not exactly `{"ref":"main"}`, the word `main` is wrong, or a header is missing so GitHub did not read the JSON. |
+
+### When the token expires
+
+The three jobs start returning **401** and cron-job.org will show failures. The checker does not stop completely: GitHub's backup timers still run. Renew the token (same settings, new expiration), paste it into all three jobs, and set the next calendar reminder. Do not put the new token in the repository.
+
+---
+
 ## 6. Troubleshooting
 
 ### No message arrived
 
 Work down this list.
 
-1. **Was it inside the window?** Friday notes go out from Friday 8:00pm through Saturday 6:00am Pacific. Saturday notes go out from Saturday 2:00pm through Saturday 10:00pm Pacific. Outside those hours the checker starts, writes "Outside the Friday 8pm and Saturday 2pm Pacific windows", and sends nothing. That is normal.
+1. **Was a reminder even due?** Friday notes go out from Friday 8:00pm through Saturday 6:00am Pacific. Saturday notes go out from Saturday 2:00pm through Saturday 10:00pm Pacific. A poll at another hour sends nothing unless the plan is already complete. Sunday 9:00am through midnight the log says "Quiet hours" and Planning Center is not called. That is normal.
 2. **Did GitHub start too late?** Open the run time. If the Friday try started after Saturday 6:00am Pacific, or the Saturday try started after Saturday 10:00pm Pacific, that slot is closed until next week. The message is not saved up.
 3. **Did this slot already go out?** The log says "Already sent friday" or "Already sent saturday". One status note per slot is the design.
 4. **Did the run fail?** A failed run is marked in red on the Actions page. Open the log. A Planning Center line with `401` means the token id or secret is wrong or was revoked. `403` often means the token cannot see that service type.
 5. **Was test mode left off by mistake?** See below. A practice run with the checkbox off does not write `[TEST]`, and outside the window it sends nothing.
-6. **Test email only.** If you meant to practice, look at `TEST_EMAIL`, not the volunteers' inboxes. Discord practice notes are in the log, not in `#service-updates`.
+6. **The all-clear already went out.** The log says "reminders not needed". Friday and Saturday stay quiet on purpose for that plan.
+7. **Test email only.** If you meant to practice, look at `TEST_EMAIL`, not the volunteers' inboxes. Discord practice notes are in the log, not in `#service-updates`.
 
 ### The wrong message arrived
 
@@ -229,7 +294,9 @@ Lines that matter:
 | Log line | Meaning |
 |---|---|
 | `TEST MODE — simulating fri20` or `sat14` | Practice run. The checkbox was on. |
-| `Outside the Friday 8pm and Saturday 2pm Pacific windows` | Too early or too late. Nothing was sent. |
+| `Quiet hours` | Sunday 9:00am through midnight. Nothing was checked. |
+| `Poll — no Friday or Saturday reminder` | A poll. Mail goes out only if the all-clear is sent on this run. |
+| `reminders not needed` | The all-clear for this plan was already sent. |
 | `FRIDAY CHECK - Full status summary` | The Friday note was sent. |
 | `SATURDAY CHECK - Final sweep` | The Saturday note was sent. |
 | `Already sent friday` or `Already sent saturday` | That status note already went out this week. |
@@ -249,8 +316,8 @@ A start time later than 8:00pm or 2:00pm is common. The checker keeps trying, an
 
 The run used **production**.
 
-- Outside the Friday and Saturday windows, nobody was emailed. Turn the checkbox on and run it again.
-- Inside those windows, the live volunteers may have received a real note. Do not run it again with the checkbox off. If you need another practice note, turn **test mode** on. Test mail goes to `TEST_EMAIL` and starts with `[TEST]`.
+- If the plan was not complete, a poll sends nothing. Turn the checkbox on and run it again.
+- If the plan was complete, the live team may have received the all-clear. Inside the Friday or Saturday window they may have received that reminder too. Do not run it again with the checkbox off. Turn **test mode** on. Test mail goes to `TEST_EMAIL` and starts with `[TEST]`.
 
 ### Planning Center says the API version is out of date
 
