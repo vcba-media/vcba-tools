@@ -11,10 +11,14 @@ const FRIDAY_END_NEXT_DAY_MIN = 6 * 60;
 // Saturday 2:00pm through Saturday 10:00pm Pacific.
 const SATURDAY_START_MIN = 14 * 60;
 const SATURDAY_END_MIN = 22 * 60;
+// No Planning Center calls from Sunday 9:00am through Sunday midnight.
+// Service is Sunday morning; after 9:00am the next plan is the following week.
+const QUIET_START_MIN = 9 * 60;
 
 const TEST_TIMES = {
   fri20: "friday",
   sat14: "saturday",
+  poll: "poll",
 };
 
 function pacificParts(date) {
@@ -57,6 +61,10 @@ function shiftDateKey(dateKey, days) {
 function resolveSchedule(date = new Date()) {
   const p = pacificParts(date);
   const mins = p.hour * 60 + p.minute;
+  // Sunday 9:00am through midnight: stay quiet. Do not look at next week yet.
+  if (p.weekday === 0 && mins >= QUIET_START_MIN) {
+    return { slot: null, dateKey: null, pacificLabel: p.label };
+  }
   if (p.weekday === 5 && mins >= FRIDAY_START_MIN) {
     return { slot: "friday", dateKey: p.dateKey, pacificLabel: p.label };
   }
@@ -66,7 +74,29 @@ function resolveSchedule(date = new Date()) {
   if (p.weekday === 6 && mins >= SATURDAY_START_MIN && mins < SATURDAY_END_MIN) {
     return { slot: "saturday", dateKey: p.dateKey, pacificLabel: p.label };
   }
-  return { slot: null, dateKey: null, pacificLabel: p.label };
+  // Monday 12:00am through Sunday 8:59am, outside the two reminder windows.
+  // A poll only sends the all-clear, and only when the plan is already full.
+  return { slot: "poll", dateKey: p.dateKey, pacificLabel: p.label };
+}
+
+// What this run is allowed to send. An all-clear already recorded for the
+// plan ends Friday and Saturday reminders for that Sunday.
+function planAction({ slot, dateKey, planId, state, testMode }) {
+  if (!slot) {
+    return { sendStatus: false, checkAllClear: false, reason: "quiet" };
+  }
+  if (!testMode && planId != null && planId !== "" && wasAllClearSent(state, planId)) {
+    return { sendStatus: false, checkAllClear: false, reason: "allclear-already-sent" };
+  }
+  if (slot === "poll") {
+    return { sendStatus: false, checkAllClear: true, reason: "poll" };
+  }
+  const statusAlreadySent = !testMode && wasSlotSent(state, slot, dateKey);
+  return {
+    sendStatus: !statusAlreadySent,
+    checkAllClear: true,
+    reason: statusAlreadySent ? "status-already-sent" : slot,
+  };
 }
 
 function slotStateKey(slot, dateKey) {
@@ -148,7 +178,7 @@ function serviceTypeFor({ testMode, testServiceTypeId, productionServiceTypeId }
 function resolveTestSlot(testTime) {
   const slot = TEST_TIMES[testTime];
   if (!slot) {
-    throw new Error("TEST_MODE requires TEST_TIME fri20 or sat14");
+    throw new Error("TEST_MODE requires TEST_TIME fri20, sat14, or poll");
   }
   return slot;
 }
@@ -162,6 +192,7 @@ module.exports = {
   TEST_TIMES,
   pacificParts,
   resolveSchedule,
+  planAction,
   slotStateKey,
   emptyState,
   wasSlotSent,

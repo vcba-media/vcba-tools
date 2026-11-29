@@ -37,11 +37,12 @@ Automatically checks Planning Center Online so Sunday service content is submitt
 
 | When | What it sends |
 |---|---|
-| Friday 8:00pm | Full status — verses + songs |
-| Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides |
-| Once, during those same windows | All-clear when every required item is filled |
+| Friday 8:00pm | Full status — verses + songs, once. Skipped if the all-clear for that plan already went out. |
+| Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides, once. Skipped after the all-clear. |
+| Monday 12:00am through Sunday 8:59am, outside those two windows | Poll. Sends the all-clear once if everything required is already filled. Otherwise sends nothing. |
+| Sunday 9:00am through midnight | No check |
 
-GitHub schedules in UTC and often starts a job late. The workflow runs several times around each slot. The script uses Pacific time, sends each slot once, and still sends the Friday or Saturday message if a run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep).
+cron-job.org fires the on-time runs (Friday 8:01pm, Saturday 2:01pm, and hourly at :05). GitHub's own timers are a backup. The script uses Pacific time, sends each reminder once, and still sends the Friday or Saturday message if a backup run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep). Setup for the outside timer is in [How it works](docs/HOW-IT-WORKS.md).
 
 Scheduled runs use the **production** environment. A manual run with test mode on uses the **test** environment. If a name is not set on that environment yet, GitHub uses the repository secret or variable with the same name.
 
@@ -121,7 +122,7 @@ This repo is hosted via GitHub Pages. Visit the live site to access all tools fr
 
 1. Check out `dev`, update it, and make the change. Push to `dev`.
 2. On GitHub, open **Actions → VCBA PCO Sunday Readiness Checker → Run workflow**.
-3. Choose the branch **dev**. Turn **test mode** on. Set **test time** to `fri20` (Friday message) or `sat14` (Saturday message). Start the run.
+3. Choose the branch **dev**. Turn **test mode** on. Set **test time** to `fri20` (Friday message), `sat14` (Saturday message), or `poll` (all-clear only). Start the run.
 4. Check the `TEST_EMAIL` inbox and the Actions log. The message starts with `[TEST]`. Test Discord is not posted; the log prints that note because `DISCORD_WEBHOOK_TEST` is left unset.
 5. Open a pull request from **dev** into **main**.
 6. Merge the pull request. That merge is how the change gets onto `main`.

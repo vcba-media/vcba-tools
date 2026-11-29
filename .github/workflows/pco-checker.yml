@@ -2,26 +2,24 @@ name: VCBA PCO Sunday Readiness Checker
 
 on:
   schedule:
-    # Friday 8:00pm America/Los_Angeles, both PST and PDT.
-    # 8:00pm PDT is 03:00 UTC Saturday; 8:00pm PST is 04:00 UTC Saturday.
-    # GitHub often starts a single cron hours late, and a late Saturday-UTC
-    # run used to look like Sunday. These fire from just before 8pm PDT
-    # through 6:00am PST so the first run that actually starts inside the
-    # Pacific window can send. pco-schedule.js sends the Friday message once.
-    - cron: "45 2 * * 6"          # 7:45pm PDT / 6:45pm PST — gate skips until 8pm
-    - cron: "*/15 3-4 * * 6"      # every 15 min across both 8:00pm instants
-    - cron: "0,15,30 5 * * 6"     # through 9:30pm PST
-    - cron: "0,30 6-13 * * 6"     # catch-up every 30 min until 6:00am PST
-    - cron: "0 14 * * 6"
-    # Saturday 2:00pm America/Los_Angeles.
-    # 2:00pm PDT is 21:00 UTC Saturday; 2:00pm PST is 22:00 UTC Saturday.
-    # Catch-up continues until 10:00pm PST (06:00 UTC Sunday). A run that
-    # starts after midnight UTC is still Saturday afternoon in Pacific time.
-    - cron: "45 20 * * 6"         # 1:45pm PDT / 12:45pm PST — gate skips until 2pm
-    - cron: "*/15 21-22 * * 6"    # every 15 min across both 2:00pm instants
-    - cron: "0,15,30 23 * * 6"    # through 3:30pm PST
-    - cron: "0,30 0-5 * * 0"      # catch-up every 30 min until 10:00pm PST
-    - cron: "0 6 * * 0"
+    # Backup only. cron-job.org is the primary caller (workflow_dispatch
+    # with {"ref":"main"} and no inputs). These exist so a missed outside
+    # ping still sends. The script, not the clock, decides Friday vs Saturday
+    # vs poll, and it sends each reminder once.
+    #
+    # Friday 8:00pm Pacific. 03:00 UTC Saturday is 8:00pm PDT, 04:00 UTC is
+    # 8:00pm PST. Then every two hours through the catch-up window.
+    - cron: "0 3,4,6,8,10,12 * * 6"
+    # Saturday 2:00pm Pacific. 21:00 UTC is 2:00pm PDT, 22:00 UTC is 2:00pm PST.
+    # Catch-up through Saturday evening (about 9–10pm Pacific).
+    - cron: "0 21,22 * * 6"
+    - cron: "0 0,2,4,5 * * 0"
+    # Poll backup every 3 hours, Monday–Friday UTC, plus the Saturday morning
+    # gap and Sunday morning before 9:00am Pacific. Other hours are the
+    # reminder windows above, or Sunday quiet hours.
+    - cron: "15 */3 * * 1-5"
+    - cron: "15 15,18 * * 6"
+    - cron: "15 8,11,14 * * 0"
   workflow_dispatch:
     inputs:
       test_mode:
@@ -30,13 +28,14 @@ on:
         required: false
         default: false
       test_time:
-        description: "Slot to simulate when test mode is on"
+        description: "When test mode is on: fri20, sat14, or poll (all-clear only)"
         type: choice
         required: false
         default: fri20
         options:
           - fri20
           - sat14
+          - poll
 
 # One checker at a time so two late crons cannot both send before dedupe is saved.
 # Test runs use their own group and do not write that state.
@@ -60,17 +59,20 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
+      # Uses the Node.js already on the runner so a quiet-hours run stops
+      # before setup-node and npm install.
       - name: Decide whether this run should check Planning Center
         id: gate
         env:
           TEST_MODE: ${{ inputs.test_mode == true && 'true' || 'false' }}
           TEST_TIME: ${{ inputs.test_time }}
         run: node pco-tools/pco-schedule.js >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
 
       - name: Install dependencies
         if: steps.gate.outputs.run == 'true'
