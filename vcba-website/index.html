@@ -164,7 +164,9 @@
     transition: max-height 0.4s ease;
   }
   .faith-preview.expanded{
-    max-height: 4000px;
+    /* The full statement is about 4500px on desktop and about 7200px
+       in the narrow three-column layout. 4000px clipped the ending. */
+    max-height: 12000px;
   }
   .faith-preview::after{
     content: "";
@@ -314,7 +316,70 @@
     height: 20px;
   }
 
+
+  /* PREVIEW: 3-box Who We Are grid, one row of three */
+  .who-grid.three{grid-template-columns:repeat(3,1fr);}
+  .who-grid.three .who-card:nth-of-type(2){border-right:1px solid var(--line);}
+  .who-grid.three .who-card:nth-of-type(3){border-right:none;}
+
+  /* GET INVOLVED */
+  .ministry-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:0;}
+  .photo-placeholder{
+    width:100%; height:230px; background:#D9D9D9; color:#6b6f78;
+    display:flex; align-items:center; justify-content:center;
+    font-size:0.9rem; letter-spacing:0.08em; text-transform:uppercase;
+  }
+  .ministry-body{padding:20px 24px 26px 24px;}
+  .ministry-body h3{font-family:'Fraunces',serif; font-weight:600; font-size:1.2rem; color:var(--navy-deep); margin-bottom:8px;}
+  .ministry-body p{font-size:0.94rem; color:#4a4f59; line-height:1.7; margin-bottom:12px;}
+  .ministry-body p:last-child{margin-bottom:0;}
+  .involved-cta{text-align:center; margin-top:44px;}
+  .involved-close{margin-top:22px; font-family:'Fraunces',serif; font-size:1.05rem; color:var(--navy-deep);}
+
+
+  /* GET INVOLVED: collapsible cards using the Who We Are box component, compact thumbnails */
+  .ministry-grid{grid-template-columns:repeat(4,1fr);}
+  .ministry-card summary{flex-direction:column; align-items:stretch; padding:0;}
+  .ministry-card .photo-placeholder{height:auto; aspect-ratio:16 / 9; border-radius:0;}
+  .ministry-card .ministry-photo{width:100%; height:auto; aspect-ratio:16 / 9; object-fit:cover; display:block; border-radius:0;}
+  .ministry-card .summary-row{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px;}
+  .ministry-card summary .name{font-size:1rem; line-height:1.3;}
+  .ministry-card .who-plus{width:24px; height:24px; font-size:1rem;}
+  .ministry-card .who-body{padding:0 14px 16px 14px;}
+  .ministry-card .who-body p{font-size:0.88rem;}
+  .ministry-grid .who-card{border-right:1px solid var(--line);}
+  .ministry-grid .who-card:nth-of-type(4n){border-right:none;}
+
+  /* Tablet: 2 across */
+  @media (max-width:1024px){
+    .ministry-grid{grid-template-columns:repeat(2,1fr);}
+    .ministry-grid .who-card:nth-of-type(4n){border-right:1px solid var(--line);}
+    .ministry-grid .who-card:nth-of-type(2n){border-right:none;}
+  }
+  /* Phone: 2 across with small thumbnails */
   @media (max-width:760px){
+    .ministry-grid{grid-template-columns:repeat(2,1fr) !important;}
+    .ministry-grid .who-card{border-right:1px solid var(--line) !important;}
+    .ministry-grid .who-card:nth-of-type(2n){border-right:none !important;}
+    .ministry-card .summary-row{padding:10px 12px; gap:8px;}
+    .ministry-card summary .name{font-size:0.95rem;}
+  }
+  /* Below ~350px the right column's expand button is pushed off screen. */
+  @media (max-width:349px){
+    .ministry-grid{grid-template-columns:1fr !important;}
+    .ministry-grid .who-card{border-right:none !important;}
+  }
+
+  /* OUR MINISTRIES (bottom) */
+  .ministries-section{background:var(--paper);}
+  .ministries-box{max-width:760px; margin:0 auto; text-align:center;}
+  .ministries-box img{max-width:min(320px, 100%); height:auto; margin:0 auto 24px auto;}
+  .ministries-box h2{font-size:clamp(1.7rem,3.2vw,2.4rem); margin-bottom:16px;}
+  .ministries-box p{color:#4a4f59; font-size:1.05rem;}
+
+  @media (max-width:760px){
+    .who-grid.three{grid-template-columns:1fr;}
+    .who-grid.three .who-card:nth-of-type(2){border-right:none;}
     .who-grid{grid-template-columns:1fr;}
     .who-card{border-right:none !important;}
     .footer-inner{flex-direction:column; text-align:center;}
@@ -422,7 +487,7 @@
       <p class="intro">We desire to honor God in every area of life — it is all about Him, not us. We follow Jesus and help others follow Him too, making disciples by engaging our community, establishing biblical foundations, and empowering people to grow in their walk with God.</p>
     </div>
 
-    <div class="who-grid">
+    <div class="who-grid three">
 
       <!-- CARD 1 -->
       <details class="who-card">
@@ -433,23 +498,32 @@
         <div class="who-body">
           <img src="statement.jpg" alt="Our Statement of Faith">
           <div class="faith-preview" id="faithText">
-            <p>In addition to adhering to the Apostles' Creed, the Nicene Creed, and the Chalcedonian Creed, we affirm and uphold the following articles of faith without reservation.</p>
-            <h5>God</h5>
-            <p>We believe in one God, creator and sustainer of all things. He is perfect and unchanging; completely loving, good, and holy; limitless in knowledge, power, and presence. God eternally exists in three persons: Father, Son, and Holy Spirit — one in essence, with each person fulfilling distinct roles.</p>
-            <h5>Scripture</h5>
-            <p>We believe God has spoken through human authors in the Scriptures, the sixty-six canonical books of the Old and New Testaments. The Bible is the only written, verbally inspired Word of God — self-attesting, unchanging, and without error in all it affirms.</p>
-            <h5>Creation &amp; Fall</h5>
-            <p>We believe God created all things out of nothing, and all very good, creating humans in His image to know, love, and glorify Him. The first man, Adam, sinned against God, resulting in alienation and death — and all humans have inherited a sinful nature from which they cannot save themselves.</p>
-            <h5>Jesus</h5>
-            <p>We believe in Jesus Christ, the eternal Son of God, fully God and fully man. He lived a sinless life, gave Himself as a sacrifice for our sins on the cross, died, was buried, rose bodily on the third day, ascended into heaven, and will return to judge the living and the dead.</p>
-            <h5>Gospel &amp; Salvation</h5>
-            <p>The gospel is the good news that God became man in Jesus Christ to reconcile lost people to Himself. Salvation is God's gracious act of rescue, by grace, apart from works — everyone who repents and believes in Him receives forgiveness of sins and eternal life.</p>
-            <h5>Holy Spirit</h5>
-            <p>We believe in God the Holy Spirit, giver and renewer of life. The Spirit convicts concerning sin, regenerates sinners, unites believers to Christ, and empowers Christians for witness and ministry.</p>
-            <h5>Church, Mission &amp; Sacraments</h5>
-            <p>We believe in one holy, universal, apostolic Church sent to proclaim the gospel and make disciples of every nation. Water baptism and communion are the two sacraments ordained by Christ as visible signs of His covenant of grace.</p>
-            <h5>Sanctification &amp; Second Coming</h5>
-            <p>Sanctification is the process by which God conforms His people to the image of Christ. Jesus, the King of kings, will return bodily in power and glory to raise the dead, judge the world, and renew creation forever.</p>
+            <h5>Prologue</h5>
+            <p class="prologue">In addition to adhering to the Apostles&rsquo; Creed, the Nicene Creed, and the Chalcedonian Creed, Every Nation Philippines affirms and upholds the following articles of faith without reservation.</p>
+            <h5>GOD</h5>
+            <p>We believe in one God, creator and sustainer of all things. He is perfect and unchanging; completely loving, good, and holy; limitless in knowledge, power, and presence. God eternally exists in three persons: Father, Son, and Holy Spirit; one in essence, having the same divine attributes and perfections, with each person fulfilling distinct roles. Gracious in his eternal purpose to redeem a people for himself, God is worthy of wholehearted love and worship.</p>
+            <h5>SCRIPTURE</h5>
+            <p>We believe God has spoken through human authors in the Scriptures, the sixty-six canonical books of the Old and New Testaments. The Bible is the only written, verbally inspired Word of God and is self attesting, unchanging, and without error in all it affirms. As God&rsquo;s authoritative, infallible, and sufficient revelation for life, doctrine, and practice, the Bible is to be trusted and obeyed.</p>
+            <h5>CREATION AND FALL</h5>
+            <p>We believe God created all things, visible and invisible, out of nothing, and all very good. He sovereignly sustains and governs creation for his glory and the benefit of his creatures. God created humans in his image, male and female, to know, love, and glorify him in covenant relationship and to serve as stewards of the earth. The first man, Adam, sinned against God, resulting in alienation, death, guilt, shame, and a curse upon the earth. Separated from God and subject to his judgment, all humans have inherited a sinful nature from which they cannot save themselves.</p>
+            <h5>JESUS</h5>
+            <p>We believe in Jesus Christ, the eternal Son of God, incarnated for our redemption, born of the virgin Mary, fully God and fully man, one person in two natures. As our substitute, he lived a sinless life and willingly gave himself as a propitiatory and reconciling sacrifice for our sins on the cross. He died, was buried, rose bodily on the third day, ascended into heaven, and sits at the right hand of God the Father as the only mediator between God and humanity. One day he will return again to judge the living and the dead.</p>
+            <h5>GOSPEL</h5>
+            <p>We believe the gospel is the good news that God became man in Jesus Christ to reconcile lost people to himself. He lived a perfect, sinless life on our behalf and died on the cross for our sins. He was buried, and on the third day rose from the dead, securing our redemption forever. Having triumphed over Satan and the forces of darkness, he ascended into heaven as Lord of all. Everyone who repents and believes in him receives forgiveness of sins and eternal life.</p>
+            <h5>SALVATION</h5>
+            <p>We believe that salvation, planned in eternity and promised throughout scripture, is God&rsquo;s gracious act of rescue whereby he delivers lost and sinful people through faith in Christ&rsquo;s redemptive work. Because of his great love, God makes people spiritually alive in Christ through regeneration by the Holy Spirit. By grace, God forgives and justifies people through faith, apart from works, conferring upon them all the benefits of union with Christ, including the gift of God&rsquo;s righteousness, the indwelling Holy Spirit, and adoption into his family.</p>
+            <h5>HOLY SPIRIT</h5>
+            <p>We believe in God the Holy Spirit, giver and renewer of life, sent to guarantee our promised future. The Spirit convicts concerning sin, enlightens to the truth, awakens to repentance and faith, regenerates sinners, and unites believers to Christ, making them partakers of the divine nature. By the Spirit&rsquo;s indwelling, Christians enjoy God&rsquo;s presence and fellowship. By being filled with the Holy Spirit, Christians are divinely empowered for witness and ministry. As they bear the fruit of the Spirit and exercise spiritual gifts, believers edify the Church and bear witness to God&rsquo;s kingdom.</p>
+            <h5>MISSION</h5>
+            <p>We believe God&rsquo;s mission is to redeem a people for himself from every tribe, nation, and language and to restore creation for his glory. As the Father loved the world and sent his Son, and the Father and the Son sent the Spirit, the Triune God sends the Church into the world to proclaim the gospel, make disciples, and seek God&rsquo;s justice and reconciliation in the world.</p>
+            <h5>CHURCH</h5>
+            <p>We believe in one holy, universal, and apostolic Church, the body of Christ of which Jesus is the head. As God&rsquo;s holy people on mission, the visible Church is expressed in gathered communities where believers assemble to pray, worship, hear God&rsquo;s word, receive the sacraments, and fellowship with one another. Through the ministry of his Spirit, faithful disciples, and biblically-qualified leaders, Christ builds and grows his Church.</p>
+            <h5>SACRAMENTS</h5>
+            <p>We believe that water baptism and communion are the two sacraments ordained by Christ, visible signs of God&rsquo;s covenant of grace. Baptism is the sacrament of entrance into the Church by which believers publicly identify with the death, burial, and resurrection of Jesus. Communion is the sacrament whereby believers corporately remember Christ&rsquo;s body given and his blood shed for their forgiveness. Sacraments are means of grace in which God is present, affirming his promises represented by the visible signs.</p>
+            <h5>SANCTIFICATION</h5>
+            <p>We believe that sanctification is the process, beginning at regeneration, whereby God conforms his people to the image of Christ through his Word and Spirit. By grace, Christians grow in holiness and love for God and others throughout their lives as they submit to Jesus, obey God&rsquo;s word, and walk by the Spirit in fellowship with other disciples.</p>
+            <h5>SECOND COMING</h5>
+            <p>We believe that Jesus, the King of kings and Lord of lords, will return to earth bodily, in power and glory, at a time fixed by the Father and unknown to the church, to raise the dead and judge the world. He will clothe the righteous with immortal, glorious bodies, rewarding them according to their deeds. But the unrighteous, Satan, and the forces of darkness, he will punish with eternal destruction. God will consummate redemption and renew creation, and his people from every nation will enjoy, worship, and reign with him forever.</p>
           </div>
           <button class="btn-readmore" onclick="
             document.getElementById('faithText').classList.toggle('expanded');
@@ -483,29 +557,136 @@
       <!-- CARD 3 -->
       <details class="who-card">
         <summary>
-          <span class="name">Discipleship is Relationship</span>
+          <span class="name">Get Connected</span>
           <span class="who-plus"></span>
         </summary>
         <div class="who-body">
-          <img src="discipleship.jpg" alt="Discipleship is Relationship">
+          <img src="discipleship.jpg" alt="Get Connected">
           <p>We have multiple Victory Groups that can help you pursue your walk with God alongside people who genuinely care about your growth.</p>
           <a class="btn-navy" href="https://victorychurchofthebayarea.churchcenter.com/people/forms/846853" target="_blank" rel="noopener">Join a Victory Group</a>
         </div>
       </details>
 
-      <!-- CARD 4 -->
-      <details class="who-card">
+
+
+    </div>
+  </div>
+</section>
+
+<section id="get-involved">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Get Involved</h2>
+    </div>
+    <div class="who-grid ministry-grid">
+      <details class="who-card ministry-card">
         <summary>
-          <span class="name">Our Ministries</span>
-          <span class="who-plus"></span>
+          <img class="ministry-photo" src="images/ministries/event-planning.jpg" alt="Church and Special Events">
+          <span class="summary-row">
+            <span class="name">Church and Special Events</span>
+            <span class="who-plus"></span>
+          </span>
         </summary>
         <div class="who-body">
-          <img class="contain-logo" src="en-logo.png" alt="Every Nation Logo">
-          <p>Victory Bay Area is part of Every Nation, a global movement that exists to honor God by establishing Christ-centered, Spirit-empowered, socially responsible churches and campus ministries in every nation.</p>
-          <a class="btn-navy" href="https://www.everynation.org/" target="_blank" rel="noopener">Every Nation Website</a>
+          <p>We occasionally hold certain functions throughout the year in addition to our regular worship services. The Church and Special Events Team spearheads the planning and organization of church-wide events, special events, and meetings. We invite you to lend your expertise, and creativity and join this group.</p>
         </div>
       </details>
 
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/media_app.jpg" alt="Communications Team">
+          <span class="summary-row">
+            <span class="name">Communications Team</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>The Communications Team provides creative input through entertainment, video production, graphic layout, website and mobile application development, promotional concepts and ideas.</p>
+        </div>
+      </details>
+
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/hospitality.jpg" alt="Hospitality Team">
+          <span class="summary-row">
+            <span class="name">Hospitality Team</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>The Hospitality Team plays a vital role in helping our church feel like home. Whether it's offering a warm welcome at the door, setting up coffee, tea, and light snacks, or simply being present to greet and connect with others, this team reflects the love of Christ through kindness and service.</p>
+          <p>We believe small touches can make a big difference—creating a space where people feel noticed, cared for, and open to encountering God.</p>
+        </div>
+      </details>
+
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/kids-church.jpg" alt="Kids Church">
+          <span class="summary-row">
+            <span class="name">Kids Church</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>The Kids Church helps children encounter God in an exciting way through fun activities, awesome music, fellowship, and age-appropriate Bible instruction. They help disciple the next generation by sowing seeds of God's Word in the hearts of children.</p>
+        </div>
+      </details>
+
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/worship.jpg" alt="Music Team">
+          <span class="summary-row">
+            <span class="name">Music Team</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>The Music Team is a Spirit-filled and Spirit-led team composed of singers, musicians, and technical and creative artists who collectively help lead people to worship God during worship services and events.</p>
+        </div>
+      </details>
+
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/prayer.jpg" alt="Prayer Team">
+          <span class="summary-row">
+            <span class="name">Prayer Team</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>The Prayer Team is a group of individuals who share a burden to cover the church in prayer. They come together periodically to seek God in prayer and intercession for the church.</p>
+        </div>
+      </details>
+
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/tech-and-comms.jpg" alt="Technical Support Team">
+          <span class="summary-row">
+            <span class="name">Technical Support Team</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>The Technical Support team works behind the scenes to ensure the smooth program flow and provide the necessary audio-visual materials to ensure the success of weekend services and special events.</p>
+        </div>
+      </details>
+
+      <details class="who-card ministry-card">
+        <summary>
+          <img class="ministry-photo" src="images/ministries/ushering-2.jpg" alt="Ushering Team">
+          <span class="summary-row">
+            <span class="name">Ushering Team</span>
+            <span class="who-plus"></span>
+          </span>
+        </summary>
+        <div class="who-body">
+          <p>Ushers are our welcoming committee, making people feel right at home when they enter and helping them find seats in the auditorium. They also help maintain order, distribute materials, and take care of other special needs during our Sunday service and special events. They are service- oriented and hospitable.</p>
+        </div>
+      </details>
+    </div>
+    <div class="involved-cta">
+      <a class="btn-primary" href="#">Sign up to volunteer</a>
+      <p class="involved-close">If you have any questions, please send us an email and we would love to connect with you.</p>
     </div>
   </div>
 </section>
@@ -524,6 +705,18 @@
       <div class="give-citation">— 2 Corinthians 9:11 (NIV)</div>
 
       <a class="btn-primary" href="https://pushpay.com/g/victoryus" target="_blank" rel="noopener">Give Online</a>
+    </div>
+  </div>
+</section>
+
+<!-- OUR MINISTRIES (moved to the bottom) -->
+<section id="ministries" class="ministries-section">
+  <div class="wrap">
+    <div class="ministries-box">
+      <img class="contain-logo" src="en-logo.png" alt="Every Nation Logo">
+      <h2>Our Ministries</h2>
+      <p>Victory Bay Area is part of Every Nation, a global movement that exists to honor God by establishing Christ-centered, Spirit-empowered, socially responsible churches and campus ministries in every nation.</p>
+      <a class="btn-navy" href="https://www.everynation.org/" target="_blank" rel="noopener">Every Nation Website</a>
     </div>
   </div>
 </section>
