@@ -120,7 +120,7 @@
   .section-head p.intro{margin-top:16px; color:#4a4f59; font-size:1.05rem;}
 
   /* WHO WE ARE CARD GRID */
-  .who-grid{display:grid; grid-template-columns:1fr 1fr; gap:0; border:1px solid var(--line); margin-top:8px;}
+  .who-grid{display:grid; grid-template-columns:1fr 1fr; gap:0; border:1px solid var(--line); margin-top:8px; align-items:start;}
   .who-card{border-right:1px solid var(--line); border-bottom:1px solid var(--line); background:var(--cream);}
   .who-card:nth-child(2n){border-right:none;}
   .who-card summary{list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; padding:20px 24px;}
@@ -347,7 +347,7 @@
   .ministry-card .who-plus{width:24px; height:24px; font-size:1rem;}
   .ministry-card .who-body{padding:0 14px 16px 14px;}
   .ministry-card .who-body p{font-size:0.88rem;}
-  .ministry-grid .who-card{border-right:1px solid var(--line);}
+  .ministry-grid .who-card{border-right:1px solid var(--line); min-width:0;}
   .ministry-grid .who-card:nth-of-type(4n){border-right:none;}
 
   /* Tablet: 2 across */
@@ -362,7 +362,7 @@
     .ministry-grid .who-card{border-right:1px solid var(--line) !important;}
     .ministry-grid .who-card:nth-of-type(2n){border-right:none !important;}
     .ministry-card .summary-row{padding:10px 12px; gap:8px;}
-    .ministry-card summary .name{font-size:0.95rem;}
+    .ministry-card summary .name{font-size:0.8rem;}
   }
   /* Below ~350px the right column's expand button is pushed off screen. */
   @media (max-width:349px){
