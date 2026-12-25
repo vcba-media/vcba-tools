@@ -18,6 +18,7 @@ The full story is below. Start with the one-page sheet.
 | Saturday final sweep | Saturday 2:00pm Pacific, through Saturday 10:00pm if the first try is late | Once. Skipped if the all-clear for this plan already went out. |
 | All-clear (required items are filled) | Any poll from Monday 12:00am through Sunday 8:59am Pacific, and also during the Friday and Saturday windows | Once. After it sends, Friday and Saturday reminders for that plan are skipped. |
 | Nothing | Sunday 9:00am through midnight Pacific | The checker does not even call Planning Center. |
+| Nothing | December 25 through December 31 Pacific, when Planning Center has no upcoming plan | The run finishes quietly. A plan added in that window is still checked. |
 
 A poll that finds missing items sends nothing. It does not post a "still waiting" note.
 
@@ -59,6 +60,8 @@ The checker looks at the next upcoming plan for the Sunday service in Planning C
 **All-clear** goes out once, as soon as the required items are filled, from Monday morning through Sunday 8:59am Pacific. It tells the service coordinator that the order of service is ready for the tech team to build. After that one note, the Friday and Saturday reminders for that plan are not sent. A plan that is not ready produces no message at all. The log says the items are not filled yet.
 
 **Polls** are the checks between the two reminders: Monday through Friday before 8:00pm, Saturday morning until 2:00pm, and Saturday 10:00pm through Sunday 8:59am. A poll only looks for the all-clear. **Sunday 9:00am through midnight** the checker does not run a real check. That keeps it from treating the following Sunday as if it were this week, and it keeps the job short.
+
+**Year-end break.** The last service of the year is always December 24, even when that date is not a Sunday. From December 25 through December 31 Pacific, if Planning Center has no upcoming plan, the run finishes quietly and sends nothing. December 24 still expects a plan. January 1 onward expects the next year's plans again. If someone adds a plan during that break, the checker treats it like any other upcoming plan.
 
 ### What starts the checker
 
@@ -266,7 +269,7 @@ The three jobs start returning **401** and cron-job.org will show failures. The 
 
 Work down this list.
 
-1. **Was a reminder even due?** Friday notes go out from Friday 8:00pm through Saturday 6:00am Pacific. Saturday notes go out from Saturday 2:00pm through Saturday 10:00pm Pacific. A poll at another hour sends nothing unless the plan is already complete. Sunday 9:00am through midnight the log says "Quiet hours" and Planning Center is not called. That is normal.
+1. **Was a reminder even due?** Friday notes go out from Friday 8:00pm through Saturday 6:00am Pacific. Saturday notes go out from Saturday 2:00pm through Saturday 10:00pm Pacific. A poll at another hour sends nothing unless the plan is already complete. Sunday 9:00am through midnight the log says "Quiet hours" and Planning Center is not called. That is normal. From December 25 through December 31, a log line "Year-end break after December 24" means there was no upcoming plan, so the run sent nothing.
 2. **Did GitHub start too late?** Open the run time. If the Friday try started after Saturday 6:00am Pacific, or the Saturday try started after Saturday 10:00pm Pacific, that slot is closed until next week. The message is not saved up.
 3. **Did this slot already go out?** The log says "Already sent friday" or "Already sent saturday". One status note per slot is the design.
 4. **Did the run fail?** A failed run is marked in red on the Actions page. Open the log. A Planning Center line with `401` means the token id or secret is wrong or was revoked. `403` often means the token cannot see that service type.
@@ -295,6 +298,7 @@ Lines that matter:
 |---|---|
 | `TEST MODE — simulating fri20` or `sat14` | Practice run. The checkbox was on. |
 | `Quiet hours` | Sunday 9:00am through midnight. Nothing was checked. |
+| `Year-end break after December 24` | December 25–31 Pacific, and Planning Center has no upcoming plan. Nothing was sent. |
 | `Poll — no Friday or Saturday reminder` | A poll. Mail goes out only if the all-clear is sent on this run. |
 | `reminders not needed` | The all-clear for this plan was already sent. |
 | `FRIDAY CHECK - Full status summary` | The Friday note was sent. |

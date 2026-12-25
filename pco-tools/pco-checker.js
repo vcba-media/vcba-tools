@@ -19,6 +19,7 @@ const {
   prefixTest,
   resolveSchedule,
   resolveTestSlot,
+  selectUpcomingPlan,
   serviceTypeFor,
   wasAllClearSent,
   wasSlotSent,
@@ -132,11 +133,9 @@ async function pcoGetPeople(path) {
   return res.json();
 }
 
-async function getUpcomingSundayPlan() {
+async function getUpcomingSundayPlan(now) {
   const data = await pcoGet(`/service_types/${serviceTypeId}/plans?filter=future&order=sort_date&per_page=5`);
-  const plans = data.data;
-  if (!plans || plans.length === 0) throw new Error("No upcoming plans found");
-  return plans[0];
+  return selectUpcomingPlan(data.data, now, { testMode });
 }
 
 // Include item_notes so we can check note content for announcements
@@ -517,7 +516,11 @@ async function main() {
     console.log("Run kind: " + slot + " (" + dateKey + ")");
   }
 
-  const plan = await getUpcomingSundayPlan();
+  const plan = await getUpcomingSundayPlan(now);
+  if (!plan) {
+    console.log("Year-end break after December 24 — no upcoming plan, no check");
+    return;
+  }
   console.log("Next plan: " + plan.attributes.title + " — " + plan.attributes.sort_date);
 
   const action = planAction({
