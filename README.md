@@ -41,6 +41,7 @@ Automatically checks Planning Center Online so Sunday service content is submitt
 | Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides, once. Skipped after the all-clear. |
 | Monday 12:00am through Sunday 8:59am, outside those two windows | Poll. Sends the all-clear once if everything required is already filled. Otherwise sends nothing. |
 | Sunday 9:00am through midnight | No check |
+| December 25 through December 31, and no upcoming plan | Quiet skip. A plan added in that window is still checked. |
 
 cron-job.org fires the on-time runs (Friday 8:01pm, Saturday 2:01pm, and hourly at :05). GitHub's own timers are a backup. The script uses Pacific time, sends each reminder once, and still sends the Friday or Saturday message if a backup run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep). Setup for the outside timer is in [How it works](docs/HOW-IT-WORKS.md).
 

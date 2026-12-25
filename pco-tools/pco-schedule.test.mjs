@@ -3,12 +3,14 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   discordWebhookFor,
+  isYearEndBreak,
   markAllClearSent,
   markSlotSent,
   notificationRecipients,
   prefixTest,
   resolveSchedule,
   resolveTestSlot,
+  selectUpcomingPlan,
   serviceTypeFor,
   wasAllClearSent,
   wasSlotSent,
@@ -100,6 +102,44 @@ test("poll covers the week and stops Sunday at 9:00am Pacific", () => {
   assert.equal(at("2026-03-15T16:00:00Z").slot, null);
   // Sunday afternoon stays quiet.
   assert.equal(at("2026-11-22T21:00:00Z").slot, null);
+});
+
+test("year-end break is December 25 through 31 Pacific, after the December 24 service", () => {
+  // Last successful live run: 2026-12-25 07:05 UTC = Dec 24 23:05 PT.
+  assert.equal(isYearEndBreak(new Date("2026-12-25T07:05:00Z")), false);
+  // First failing live run: 2026-12-25 08:05 UTC = Dec 25 00:05 PT.
+  assert.equal(isYearEndBreak(new Date("2026-12-25T08:05:00Z")), true);
+  // Still in the break on New Year's Eve Pacific, even after UTC has rolled over.
+  assert.equal(isYearEndBreak(new Date("2027-01-01T07:05:00Z")), true);
+  // January 1 Pacific is the next year. A missing plan is a real problem again.
+  assert.equal(isYearEndBreak(new Date("2027-01-01T08:05:00Z")), false);
+  // A normal week, and December 24 itself, still expect a plan.
+  assert.equal(isYearEndBreak(new Date("2026-11-23T18:00:00Z")), false);
+  assert.equal(isYearEndBreak(new Date("2026-12-24T20:00:00Z")), false);
+});
+
+test("no upcoming plan is a quiet skip only in the year-end break", () => {
+  const yearEnd = new Date("2026-12-25T08:05:00Z");
+  assert.equal(selectUpcomingPlan([], yearEnd), null);
+  assert.equal(selectUpcomingPlan(null, yearEnd), null);
+
+  assert.throws(() => selectUpcomingPlan([], new Date("2026-12-25T07:05:00Z")), /No upcoming plans found/);
+  assert.throws(() => selectUpcomingPlan([], new Date("2026-11-23T18:00:00Z")), /No upcoming plans found/);
+  assert.throws(() => selectUpcomingPlan([], new Date("2027-01-01T08:05:00Z")), /No upcoming plans found/);
+  // Test mode still needs a future plan on the test service type.
+  assert.throws(
+    () => selectUpcomingPlan([], yearEnd, { testMode: true }),
+    /No upcoming plans found/
+  );
+});
+
+test("a future plan is still checked, including one added during the year-end break", () => {
+  const plan = { id: "99", attributes: { title: "New Year", sort_date: "2027-01-03T18:00:00Z" } };
+  const later = { id: "100", attributes: { title: "Week 2", sort_date: "2027-01-10T18:00:00Z" } };
+
+  assert.equal(selectUpcomingPlan([plan, later], new Date("2026-11-23T18:00:00Z")).id, "99");
+  assert.equal(selectUpcomingPlan([plan], new Date("2026-12-25T08:05:00Z")).id, "99");
+  assert.equal(selectUpcomingPlan([plan], new Date("2026-12-25T08:05:00Z"), { testMode: true }).id, "99");
 });
 
 test("an all-clear already sent skips Friday and Saturday reminders", () => {
@@ -299,6 +339,9 @@ test("checker no longer uses UTC getDay to pick the message", () => {
   const src = fs.readFileSync(new URL("./pco-checker.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /getDay\s*\(/);
   assert.match(src, /resolveSchedule/);
+  assert.match(src, /selectUpcomingPlan/);
+  assert.match(src, /Year-end break after December 24/);
+  assert.match(src, /getPlanItems\(plan\.id\)/);
   assert.match(src, /PCO_TEST_SERVICE_TYPE_ID/);
   assert.match(src, /DISCORD_WEBHOOK_TEST/);
   assert.match(src, /prefixTest/);

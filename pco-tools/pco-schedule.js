@@ -58,6 +58,25 @@ function shiftDateKey(dateKey, days) {
   return utc.toISOString().slice(0, 10);
 }
 
+// Last service of the year is always December 24, including years when that
+// date is not a Sunday. After that service there is no expected plan until
+// the next year, unless someone adds one. December 24 itself still expects
+// a plan, and January 1 onward expects the next year's plans again.
+function isYearEndBreak(date = new Date()) {
+  const p = pacificParts(date);
+  const month = p.dateKey.slice(5, 7);
+  const day = Number(p.dateKey.slice(8, 10));
+  return month === "12" && day >= 25;
+}
+
+// Pick the next future plan. An empty list is a quiet skip only during the
+// production year-end break. Any other empty list is still a missing plan.
+function selectUpcomingPlan(plans, date = new Date(), { testMode = false } = {}) {
+  if (plans && plans.length > 0) return plans[0];
+  if (!testMode && isYearEndBreak(date)) return null;
+  throw new Error("No upcoming plans found");
+}
+
 function resolveSchedule(date = new Date()) {
   const p = pacificParts(date);
   const mins = p.hour * 60 + p.minute;
@@ -191,6 +210,8 @@ module.exports = {
   TZ,
   TEST_TIMES,
   pacificParts,
+  isYearEndBreak,
+  selectUpcomingPlan,
   resolveSchedule,
   planAction,
   slotStateKey,
