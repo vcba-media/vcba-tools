@@ -17,7 +17,10 @@ const {
   notificationRecipients,
   planAction,
   prefixTest,
+  PRODUCTION_SERVICE_TYPE_NAME,
+  nextServiceTypesPath,
   resolveSchedule,
+  resolveServiceTypeByName,
   resolveTestSlot,
   selectUpcomingPlan,
   serviceTypeFor,
@@ -30,10 +33,9 @@ const PCO_SECRET = process.env.PCO_SECRET;
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
 const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
 const GMAIL_FROM = "victorywebteam@gmail.com";
-const PRODUCTION_SERVICE_TYPE_ID = "1723712";
 const STATE_PATH = process.env.PCO_STATE_PATH || path.join(process.cwd(), ".pco-notify-state", "sent.json");
 
-let serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
+let serviceTypeId = "";
 let testMode = false;
 
 const authHeader = "Basic " + Buffer.from(`${PCO_APP_ID}:${PCO_SECRET}`).toString("base64");
@@ -131,6 +133,24 @@ async function pcoGetPeople(path) {
   });
   if (!res.ok) throw new Error(`PCO People GET ${path} failed: ${res.status}`);
   return res.json();
+}
+
+async function listServiceTypes() {
+  const all = [];
+  let path = "/service_types?per_page=100";
+  while (path) {
+    const data = await pcoGet(path);
+    all.push(...(data.data || []));
+    path = nextServiceTypesPath(data.links);
+  }
+  return all;
+}
+
+async function resolveProductionServiceTypeId() {
+  const serviceTypes = await listServiceTypes();
+  const id = resolveServiceTypeByName(serviceTypes, PRODUCTION_SERVICE_TYPE_NAME);
+  console.log("Production service type: " + PRODUCTION_SERVICE_TYPE_NAME + " (" + id + ")");
+  return id;
 }
 
 async function getUpcomingSundayPlan(now) {
@@ -491,7 +511,6 @@ async function main() {
     serviceTypeId = serviceTypeFor({
       testMode: true,
       testServiceTypeId: process.env.PCO_TEST_SERVICE_TYPE_ID,
-      productionServiceTypeId: PRODUCTION_SERVICE_TYPE_ID,
     });
     dateKey = "test";
     console.log(
@@ -511,9 +530,9 @@ async function main() {
     }
     slot = decision.slot;
     dateKey = decision.dateKey;
-    serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
     ctx.state = loadState();
     console.log("Run kind: " + slot + " (" + dateKey + ")");
+    serviceTypeId = await resolveProductionServiceTypeId();
   }
 
   const plan = await getUpcomingSundayPlan(now);

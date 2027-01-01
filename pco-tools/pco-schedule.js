@@ -181,6 +181,11 @@ function discordWebhookFor({ testMode, productionWebhook, testWebhook }) {
   return productionWebhook || "";
 }
 
+// Live Sunday plans now live under this Planning Center service type.
+// The checker looks the type up by this exact name so a later id change
+// does not require another code edit.
+const PRODUCTION_SERVICE_TYPE_NAME = "Victory San Jose Service";
+
 function serviceTypeFor({ testMode, testServiceTypeId, productionServiceTypeId }) {
   if (testMode) {
     const id = (testServiceTypeId || "").trim();
@@ -192,6 +197,52 @@ function serviceTypeFor({ testMode, testServiceTypeId, productionServiceTypeId }
     return id;
   }
   return productionServiceTypeId;
+}
+
+function isActiveServiceType(serviceType) {
+  const attrs = (serviceType && serviceType.attributes) || {};
+  return !attrs.archived_at && !attrs.deleted_at;
+}
+
+// Exact name match. Zero or several live matches is an error so the checker
+// never guesses which Sunday service to read.
+function resolveServiceTypeByName(serviceTypes, name) {
+  const wanted = (name || "").trim();
+  if (!wanted) {
+    throw new Error("Production service type name is required");
+  }
+  const matches = (serviceTypes || []).filter((serviceType) => {
+    if (!isActiveServiceType(serviceType)) return false;
+    const actual = ((serviceType.attributes && serviceType.attributes.name) || "").trim();
+    return actual === wanted;
+  });
+  if (matches.length === 0) {
+    throw new Error(
+      `No Planning Center service type named "${wanted}". Check that the live Sunday service still uses that exact name.`
+    );
+  }
+  if (matches.length > 1) {
+    const ids = matches.map((serviceType) => serviceType.id).join(", ");
+    throw new Error(
+      `Multiple Planning Center service types named "${wanted}": ${ids}. Rename or archive the extras so only one remains.`
+    );
+  }
+  const id = matches[0].id;
+  if (id == null || String(id).trim() === "") {
+    throw new Error(`Planning Center service type "${wanted}" is missing an id`);
+  }
+  return String(id);
+}
+
+function nextServiceTypesPath(links) {
+  const next = links && links.next;
+  if (!next) return null;
+  const marker = "/services/v2";
+  const index = String(next).indexOf(marker);
+  if (index === -1) {
+    throw new Error("Planning Center service type list returned an unexpected next page URL");
+  }
+  return String(next).slice(index + marker.length);
 }
 
 function resolveTestSlot(testTime) {
@@ -224,7 +275,10 @@ module.exports = {
   prefixTest,
   notificationRecipients,
   discordWebhookFor,
+  PRODUCTION_SERVICE_TYPE_NAME,
   serviceTypeFor,
+  resolveServiceTypeByName,
+  nextServiceTypesPath,
   resolveTestSlot,
   isTestMode,
 };

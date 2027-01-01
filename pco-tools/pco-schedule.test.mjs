@@ -8,7 +8,10 @@ import {
   markSlotSent,
   notificationRecipients,
   prefixTest,
+  nextServiceTypesPath,
+  PRODUCTION_SERVICE_TYPE_NAME,
   resolveSchedule,
+  resolveServiceTypeByName,
   resolveTestSlot,
   selectUpcomingPlan,
   serviceTypeFor,
@@ -288,7 +291,7 @@ test("test mode cannot select production recipients, webhook, or service type", 
     serviceTypeFor({
       testMode: true,
       testServiceTypeId: "1846029",
-      productionServiceTypeId: "1723712",
+      productionServiceTypeId: "live-sunday",
     }),
     "1846029"
   );
@@ -296,16 +299,16 @@ test("test mode cannot select production recipients, webhook, or service type", 
     serviceTypeFor({
       testMode: true,
       testServiceTypeId: "  ",
-      productionServiceTypeId: "1723712",
+      productionServiceTypeId: "live-sunday",
     })
   );
   assert.equal(
     serviceTypeFor({
       testMode: false,
       testServiceTypeId: "1846029",
-      productionServiceTypeId: "1723712",
+      productionServiceTypeId: "resolved-live-id",
     }),
-    "1723712"
+    "resolved-live-id"
   );
 
   assert.equal(resolveTestSlot("fri20"), "friday");
@@ -335,8 +338,76 @@ test("workflows select test or production and still read secrets", () => {
   assert.match(inspector, /secrets\.PCO_SECRET/);
 });
 
+test("production service type is resolved by the exact live name", () => {
+  assert.equal(PRODUCTION_SERVICE_TYPE_NAME, "Victory San Jose Service");
+
+  const types = [
+    { id: "11", attributes: { name: "Victory San Francisco Service" } },
+    { id: "22", attributes: { name: "Victory San Jose Service" } },
+    { id: "33", attributes: { name: "ZZ Test - Chat" } },
+  ];
+  assert.equal(resolveServiceTypeByName(types, PRODUCTION_SERVICE_TYPE_NAME), "22");
+
+  assert.throws(
+    () => resolveServiceTypeByName(types, "Victory San Jose"),
+    /No Planning Center service type named "Victory San Jose"/
+  );
+  assert.throws(
+    () => resolveServiceTypeByName([], PRODUCTION_SERVICE_TYPE_NAME),
+    /No Planning Center service type named "Victory San Jose Service"/
+  );
+  assert.throws(
+    () =>
+      resolveServiceTypeByName(
+        [
+          { id: "22", attributes: { name: "Victory San Jose Service" } },
+          { id: "44", attributes: { name: "Victory San Jose Service" } },
+        ],
+        PRODUCTION_SERVICE_TYPE_NAME
+      ),
+    /Multiple Planning Center service types named "Victory San Jose Service": 22, 44/
+  );
+
+  // Archived or deleted copies of the same name do not count as a second match.
+  assert.equal(
+    resolveServiceTypeByName(
+      [
+        { id: "22", attributes: { name: "Victory San Jose Service" } },
+        { id: "55", attributes: { name: "Victory San Jose Service", archived_at: "2026-12-31T00:00:00Z" } },
+        { id: "66", attributes: { name: "Victory San Jose Service", deleted_at: "2026-12-31T00:00:00Z" } },
+      ],
+      PRODUCTION_SERVICE_TYPE_NAME
+    ),
+    "22"
+  );
+  assert.throws(
+    () =>
+      resolveServiceTypeByName(
+        [{ id: "55", attributes: { name: "Victory San Jose Service", archived_at: "2026-12-31T00:00:00Z" } }],
+        PRODUCTION_SERVICE_TYPE_NAME
+      ),
+    /No Planning Center service type named "Victory San Jose Service"/
+  );
+});
+
+test("service type list follows Planning Center next-page links", () => {
+  assert.equal(nextServiceTypesPath(null), null);
+  assert.equal(nextServiceTypesPath({}), null);
+  assert.equal(
+    nextServiceTypesPath({
+      next: "https://api.planningcenteronline.com/services/v2/service_types?per_page=100&offset=100",
+    }),
+    "/service_types?per_page=100&offset=100"
+  );
+  assert.throws(
+    () => nextServiceTypesPath({ next: "https://example.com/other" }),
+    /unexpected next page URL/
+  );
+});
+
 test("checker no longer uses UTC getDay to pick the message", () => {
   const src = fs.readFileSync(new URL("./pco-checker.js", import.meta.url), "utf8");
+  const inspector = fs.readFileSync(new URL("./pco-inspector.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /getDay\s*\(/);
   assert.match(src, /resolveSchedule/);
   assert.match(src, /selectUpcomingPlan/);
@@ -345,5 +416,10 @@ test("checker no longer uses UTC getDay to pick the message", () => {
   assert.match(src, /PCO_TEST_SERVICE_TYPE_ID/);
   assert.match(src, /DISCORD_WEBHOOK_TEST/);
   assert.match(src, /prefixTest/);
+  assert.match(src, /PRODUCTION_SERVICE_TYPE_NAME/);
+  assert.match(src, /resolveServiceTypeByName/);
+  assert.doesNotMatch(src, /1723712/);
+  assert.doesNotMatch(inspector, /1723712/);
+  assert.match(inspector, /PRODUCTION_SERVICE_TYPE_NAME/);
   assert.doesNotMatch(src, /\/tmp\/vcba_allclear_/);
 });
