@@ -10,11 +10,16 @@ import {
   prefixTest,
   nextServiceTypesPath,
   PRODUCTION_SERVICE_TYPE_NAME,
+  SAN_FRANCISCO_SERVICE_TYPE_NAME,
+  lookupServiceTypeByName,
+  comingSundayDateKey,
   resolveSchedule,
   resolveServiceTypeByName,
   resolveTestSlot,
+  selectThisWeeksPlan,
   selectUpcomingPlan,
   serviceTypeFor,
+  withLocationLabel,
   wasAllClearSent,
   wasSlotSent,
   emptyState,
@@ -405,19 +410,111 @@ test("service type list follows Planning Center next-page links", () => {
   );
 });
 
+test("San Francisco with no plan this week is a quiet skip", () => {
+  // Friday Jan 1 2027 PT. Coming Sunday is Jan 3. Next SF preview is Jan 17.
+  const now = new Date("2027-01-02T04:05:00Z");
+  assert.equal(comingSundayDateKey(now), "2027-01-03");
+
+  const laterPreview = {
+    id: "sf-jan17",
+    attributes: { title: "Preview", sort_date: "2027-01-17T19:00:00Z" },
+  };
+  assert.equal(selectThisWeeksPlan([], now), null);
+  assert.equal(selectThisWeeksPlan(null, now), null);
+  assert.equal(selectThisWeeksPlan([laterPreview], now), null);
+
+  // San Jose still treats an empty list as a missing plan outside year-end.
+  assert.throws(() => selectUpcomingPlan([], now), /No upcoming plans found/);
+});
+
+test("San Francisco plan for this week's service is selected for checking", () => {
+  const now = new Date("2027-01-15T20:05:00Z"); // Friday Jan 15 PT, coming Sunday Jan 17
+  assert.equal(comingSundayDateKey(now), "2027-01-17");
+
+  const thisSunday = {
+    id: "sf-this",
+    attributes: { title: "Preview", sort_date: "2027-01-17T19:00:00Z" },
+  };
+  const later = {
+    id: "sf-later",
+    attributes: { title: "Next preview", sort_date: "2027-02-21T19:00:00Z" },
+  };
+  assert.equal(selectThisWeeksPlan([thisSunday, later], now).id, "sf-this");
+
+  // Sunday morning still belongs to that Sunday's service.
+  const sundayMorning = new Date("2027-01-17T16:05:00Z"); // 8:05am PT
+  assert.equal(comingSundayDateKey(sundayMorning), "2027-01-17");
+  assert.equal(selectThisWeeksPlan([thisSunday], sundayMorning).id, "sf-this");
+});
+
+test("missing San Francisco service type is a warning, San Jose still fails", () => {
+  const types = [{ id: "22", attributes: { name: "Victory San Jose Service" } }];
+
+  const sf = lookupServiceTypeByName(types, SAN_FRANCISCO_SERVICE_TYPE_NAME, { required: false });
+  assert.equal(sf.id, null);
+  assert.match(sf.warning, /No Planning Center service type named "Victory San Francisco Service"/);
+
+  assert.throws(
+    () => lookupServiceTypeByName([], PRODUCTION_SERVICE_TYPE_NAME, { required: true }),
+    /No Planning Center service type named "Victory San Jose Service"/
+  );
+
+  const found = lookupServiceTypeByName(
+    [
+      { id: "22", attributes: { name: "Victory San Jose Service" } },
+      { id: "11", attributes: { name: "Victory San Francisco Service" } },
+    ],
+    SAN_FRANCISCO_SERVICE_TYPE_NAME,
+    { required: false }
+  );
+  assert.equal(found.id, "11");
+  assert.equal(found.warning, null);
+});
+
+test("alerts and subjects are labeled per location", () => {
+  const friday = withLocationLabel(
+    "San Jose",
+    "📋 VCBA Friday Status — Jan 3",
+    "📋 VCBA Sunday Readiness"
+  );
+  assert.equal(friday.subject, "📋 VCBA Friday Status — San Jose — Jan 3");
+  assert.equal(friday.body, "San Jose\n📋 VCBA Sunday Readiness");
+
+  const sf = withLocationLabel(
+    "San Francisco",
+    "📢 VCBA Saturday Final Check — Jan 17",
+    "📋 VCBA Sunday Readiness — FINAL SWEEP"
+  );
+  assert.equal(sf.subject, "📢 VCBA Saturday Final Check — San Francisco — Jan 17");
+  assert.match(sf.body, /^San Francisco\n/);
+
+  const unlabeled = withLocationLabel("", "📋 VCBA Friday Status — Jan 3", "body");
+  assert.equal(unlabeled.subject, "📋 VCBA Friday Status — Jan 3");
+  assert.equal(unlabeled.body, "body");
+
+  const state = emptyState();
+  markSlotSent(state, "friday", "2027-01-15", "2027-01-16T04:05:00Z", "san-jose");
+  assert.equal(wasSlotSent(state, "friday", "2027-01-15", "san-jose"), true);
+  assert.equal(wasSlotSent(state, "friday", "2027-01-15", "san-francisco"), false);
+  markSlotSent(state, "friday", "2027-01-15", "2027-01-16T04:06:00Z", "san-francisco");
+  assert.equal(wasSlotSent(state, "friday", "2027-01-15", "san-francisco"), true);
+});
+
 test("checker no longer uses UTC getDay to pick the message", () => {
   const src = fs.readFileSync(new URL("./pco-checker.js", import.meta.url), "utf8");
   const inspector = fs.readFileSync(new URL("./pco-inspector.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /getDay\s*\(/);
   assert.match(src, /resolveSchedule/);
   assert.match(src, /selectUpcomingPlan/);
+  assert.match(src, /selectThisWeeksPlan/);
   assert.match(src, /Year-end break after December 24/);
   assert.match(src, /getPlanItems\(plan\.id\)/);
   assert.match(src, /PCO_TEST_SERVICE_TYPE_ID/);
   assert.match(src, /DISCORD_WEBHOOK_TEST/);
   assert.match(src, /prefixTest/);
-  assert.match(src, /PRODUCTION_SERVICE_TYPE_NAME/);
-  assert.match(src, /resolveServiceTypeByName/);
+  assert.match(src, /Victory San Francisco Service|SAN_FRANCISCO_SERVICE_TYPE_NAME|LOCATIONS/);
+  assert.match(src, /no plan for this week's service — skipping/);
+  assert.match(src, /withLocationLabel/);
   assert.doesNotMatch(src, /1723712/);
   assert.doesNotMatch(inspector, /1723712/);
   assert.match(inspector, /PRODUCTION_SERVICE_TYPE_NAME/);

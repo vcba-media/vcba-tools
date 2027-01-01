@@ -31,7 +31,7 @@ vcba-tools/
 ## 🔧 Tools
 
 ### 📋 PCO Sunday Readiness Checker (`pco-checker.js`)
-Automatically checks Planning Center Online so Sunday service content is submitted on time. Production runs read the live service type **Victory San Jose Service**. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan. When it runs, who receives a test, and how to change it safely are in [How it works](docs/HOW-IT-WORKS.md).
+Automatically checks Planning Center Online so Sunday service content is submitted on time. Production runs read **Victory San Jose Service** every week, and also **Victory San Francisco Service** when that campus has a plan for this week's service. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan. Each note names the location. When it runs, who receives a test, and how to change it safely are in [How it works](docs/HOW-IT-WORKS.md).
 
 **Check schedule (America/Los_Angeles, PST and PDT):**
 
@@ -41,7 +41,8 @@ Automatically checks Planning Center Online so Sunday service content is submitt
 | Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides, once. Skipped after the all-clear. |
 | Monday 12:00am through Sunday 8:59am, outside those two windows | Poll. Sends the all-clear once if everything required is already filled. Otherwise sends nothing. |
 | Sunday 9:00am through midnight | No check |
-| December 25 through December 31, and no upcoming plan | Quiet skip. A plan added in that window is still checked. |
+| December 25 through December 31, and San Jose has no upcoming plan | Quiet skip for San Jose. A plan added in that window is still checked. |
+| San Francisco has no plan for this week's service | Quiet skip for San Francisco. No failure and no alert. |
 
 cron-job.org fires the on-time runs (Friday 8:01pm, Saturday 2:01pm, and hourly at :05). GitHub's own timers are a backup. The script uses Pacific time, sends each reminder once, and still sends the Friday or Saturday message if a backup run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep). Setup for the outside timer is in [How it works](docs/HOW-IT-WORKS.md).
 
