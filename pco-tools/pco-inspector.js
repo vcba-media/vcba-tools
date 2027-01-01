@@ -2,9 +2,15 @@
 // Run this once to see exactly what fields PCO returns for Announcement and Word items
 // Usage: node pco-inspector.js
 
+const {
+  PRODUCTION_SERVICE_TYPE_NAME,
+  nextServiceTypesPath,
+  resolveServiceTypeByName,
+} = require("./pco-schedule");
+
 const PCO_APP_ID = process.env.PCO_APP_ID;
 const PCO_SECRET = process.env.PCO_SECRET;
-const SERVICE_TYPE_ID = "1723712";
+let SERVICE_TYPE_ID = "";
 
 const authHeader = "Basic " + Buffer.from(`${PCO_APP_ID}:${PCO_SECRET}`).toString("base64");
 
@@ -14,6 +20,17 @@ async function pcoGet(path) {
   });
   if (!res.ok) throw new Error(`PCO GET ${path} failed: ${res.status} ${await res.text()}`);
   return res.json();
+}
+
+async function listServiceTypes() {
+  const all = [];
+  let path = "/service_types?per_page=100";
+  while (path) {
+    const data = await pcoGet(path);
+    all.push(...(data.data || []));
+    path = nextServiceTypesPath(data.links);
+  }
+  return all;
 }
 
 async function inspectPlan(planId, label) {
@@ -67,6 +84,8 @@ async function inspectPlan(planId, label) {
 }
 
 async function main() {
+  SERVICE_TYPE_ID = resolveServiceTypeByName(await listServiceTypes(), PRODUCTION_SERVICE_TYPE_NAME);
+  console.log("Production service type: " + PRODUCTION_SERVICE_TYPE_NAME + " (" + SERVICE_TYPE_ID + ")");
   const planIdOverride = process.env.PLAN_ID;
 
   if (planIdOverride) {

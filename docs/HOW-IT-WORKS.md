@@ -8,7 +8,7 @@ The full story is below. Start with the one-page sheet.
 
 ## Quick reference
 
-**What it does.** It looks at the next Sunday plan in Planning Center. It emails the service coordinator, the Technical team Proclaim people, and the Communications members on that plan, and it posts the same note in Discord `#service-updates`.
+**What it does.** It looks at the next Sunday plan on **Victory San Jose Service**. When **Victory San Francisco Service** has a plan for this week's service, it checks that plan too. It emails the service coordinator, the Technical team Proclaim people, and the Communications members on that plan, and it posts the same note in Discord `#service-updates`. Each note names San Jose or San Francisco.
 
 **Send policy, per Sunday plan.**
 
@@ -18,7 +18,8 @@ The full story is below. Start with the one-page sheet.
 | Saturday final sweep | Saturday 2:00pm Pacific, through Saturday 10:00pm if the first try is late | Once. Skipped if the all-clear for this plan already went out. |
 | All-clear (required items are filled) | Any poll from Monday 12:00am through Sunday 8:59am Pacific, and also during the Friday and Saturday windows | Once. After it sends, Friday and Saturday reminders for that plan are skipped. |
 | Nothing | Sunday 9:00am through midnight Pacific | The checker does not even call Planning Center. |
-| Nothing | December 25 through December 31 Pacific, when Planning Center has no upcoming plan | The run finishes quietly. A plan added in that window is still checked. |
+| Nothing | December 25 through December 31 Pacific, when San Jose has no upcoming plan | San Jose finishes quietly. A plan added in that window is still checked. |
+| Nothing | San Francisco has no plan for this week's service | San Francisco is skipped quietly. The run does not fail and does not send a San Francisco alert. |
 
 A poll that finds missing items sends nothing. It does not post a "still waiting" note.
 
@@ -51,7 +52,9 @@ The on-time pings come from cron-job.org (Friday 8:01pm, Saturday 2:01pm, and ho
 
 ## 1. What the checker does, and when
 
-The checker looks at the next upcoming plan for the Sunday service in Planning Center. It does not change the plan. It only reports what is filled in.
+The checker looks at the next upcoming plan on **Victory San Jose Service** in Planning Center. It finds that service type by its exact name. A missing San Jose plan is still a failure, except during the December 25–31 year-end break. It does not change the plan. It only reports what is filled in.
+
+**San Francisco** is not weekly yet. Preview services are January 17, February 21, and March 14, 2027. Weekly services start April 18, 2027. The checker finds **Victory San Francisco Service** by that exact name. If that name is missing, the log warns and San Francisco is skipped; San Jose is still checked. If San Francisco has no plan for this coming Sunday, the log says so and San Francisco is skipped. If it does have a plan for this week's service, the same Friday, Saturday, and all-clear checks run, and the notes are labeled San Francisco. A problem on one campus does not hide a problem on the other.
 
 **Friday 8:00pm Pacific** is the status check. It reports the Call to Worship verse, the Tithes and Offerings verse, the Benediction verse, and whether four songs are in. The note is titled like "VCBA Friday Status". If the all-clear for this same plan was already sent earlier in the week, this run stays quiet.
 
@@ -79,7 +82,7 @@ The Friday window stays open until **Saturday 6:00am Pacific**. The Saturday win
 
 GitHub calls these **environments**. An environment is a labeled set of passwords. The checker picks one when it starts.
 
-**Production** is the live church. The automatic Friday and Saturday runs always use it. A hand run with test mode left off also uses it. The plan inspector uses it too. Messages go to the real volunteers and to Discord `#service-updates`.
+**Production** is the live church. The automatic Friday and Saturday runs always use it. A hand run with test mode left off also uses it. The checker reads **Victory San Jose Service** and, when there is a plan for this week, **Victory San Francisco Service**. The plan inspector still reads **Victory San Jose Service**. Messages go to the real volunteers on that plan and to Discord `#service-updates`.
 
 **Test** is the practice room. It is used only when you run the checker by hand and turn **test mode** on. It reads a separate Planning Center service type, not the live Sunday service. Email goes only to `TEST_EMAIL`. The note starts with `[TEST]`. Test mode also ignores the clock and the "already sent" memory, so you can run it on a Wednesday and run it again.
 
@@ -272,7 +275,7 @@ Work down this list.
 1. **Was a reminder even due?** Friday notes go out from Friday 8:00pm through Saturday 6:00am Pacific. Saturday notes go out from Saturday 2:00pm through Saturday 10:00pm Pacific. A poll at another hour sends nothing unless the plan is already complete. Sunday 9:00am through midnight the log says "Quiet hours" and Planning Center is not called. That is normal. From December 25 through December 31, a log line "Year-end break after December 24" means there was no upcoming plan, so the run sent nothing.
 2. **Did GitHub start too late?** Open the run time. If the Friday try started after Saturday 6:00am Pacific, or the Saturday try started after Saturday 10:00pm Pacific, that slot is closed until next week. The message is not saved up.
 3. **Did this slot already go out?** The log says "Already sent friday" or "Already sent saturday". One status note per slot is the design.
-4. **Did the run fail?** A failed run is marked in red on the Actions page. Open the log. A Planning Center line with `401` means the token id or secret is wrong or was revoked. `403` often means the token cannot see that service type.
+4. **Did the run fail?** A failed run is marked in red on the Actions page. Open the log. A Planning Center line with `401` means the token id or secret is wrong or was revoked. `403` often means the token cannot see that service type. A line `No Planning Center service type named "Victory San Jose Service"` means that exact name is missing. `Multiple Planning Center service types named "Victory San Jose Service"` means two live types share that name. A missing **Victory San Francisco Service** name is only a warning; that campus is skipped.
 5. **Was test mode left off by mistake?** See below. A practice run with the checkbox off does not write `[TEST]`, and outside the window it sends nothing.
 6. **The all-clear already went out.** The log says "reminders not needed". Friday and Saturday stay quiet on purpose for that plan.
 7. **Test email only.** If you meant to practice, look at `TEST_EMAIL`, not the volunteers' inboxes. Discord practice notes are in the log, not in `#service-updates`.
@@ -298,17 +301,23 @@ Lines that matter:
 |---|---|
 | `TEST MODE — simulating fri20` or `sat14` | Practice run. The checkbox was on. |
 | `Quiet hours` | Sunday 9:00am through midnight. Nothing was checked. |
-| `Year-end break after December 24` | December 25–31 Pacific, and Planning Center has no upcoming plan. Nothing was sent. |
+| `Year-end break after December 24` | December 25–31 Pacific, and San Jose has no upcoming plan. San Jose sent nothing. |
+| `San Francisco: no plan for this week's service — skipping` | San Francisco has no plan for this coming Sunday. That campus was skipped. |
+| `San Francisco: No Planning Center service type named` | The San Francisco service type was not found. Warning only. |
 | `Poll — no Friday or Saturday reminder` | A poll. Mail goes out only if the all-clear is sent on this run. |
 | `reminders not needed` | The all-clear for this plan was already sent. |
-| `FRIDAY CHECK - Full status summary` | The Friday note was sent. |
-| `SATURDAY CHECK - Final sweep` | The Saturday note was sent. |
-| `Already sent friday` or `Already sent saturday` | That status note already went out this week. |
+| `San Jose: FRIDAY CHECK` or `San Francisco: FRIDAY CHECK` | The Friday note for that location was sent. |
+| `San Jose: SATURDAY CHECK` or `San Francisco: SATURDAY CHECK` | The Saturday note for that location was sent. |
+| `Already sent friday` or `Already sent saturday` | That status note already went out this week for that location. |
 | `TEST DRY RUN — Discord not sent` | Expected. The test Discord webhook is unset, so the note is printed below this line. |
 | `TEST DRY RUN — email not sent` | `TEST_EMAIL` is missing. |
 | `No Gmail password set` | `GMAIL_APP_PASSWORD` is missing in the room this run used. |
 | `Email sent to` | Mail left `victorywebteam@gmail.com`. |
 | `Discord message sent` | A Discord post was made. In production that is `#service-updates`. |
+| `San Jose: Production service type: Victory San Jose Service` | The live run found the San Jose service type and is reading its plans. |
+| `San Francisco: Production service type: Victory San Francisco Service` | The live run found the San Francisco service type. |
+| `No Planning Center service type named` | No live type has that exact name. For San Jose this fails the run. For San Francisco it is a warning. |
+| `Multiple Planning Center service types named` | More than one live type has that exact name. |
 | `PCO GET ... failed: 401` | Token id or secret rejected. |
 | `Not all filled yet` | All-clear was skipped because the plan is still missing something. |
 

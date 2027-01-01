@@ -100,7 +100,7 @@ function resolveSchedule(date = new Date()) {
 
 // What this run is allowed to send. An all-clear already recorded for the
 // plan ends Friday and Saturday reminders for that Sunday.
-function planAction({ slot, dateKey, planId, state, testMode }) {
+function planAction({ slot, dateKey, planId, state, testMode, locationKey }) {
   if (!slot) {
     return { sendStatus: false, checkAllClear: false, reason: "quiet" };
   }
@@ -110,7 +110,7 @@ function planAction({ slot, dateKey, planId, state, testMode }) {
   if (slot === "poll") {
     return { sendStatus: false, checkAllClear: true, reason: "poll" };
   }
-  const statusAlreadySent = !testMode && wasSlotSent(state, slot, dateKey);
+  const statusAlreadySent = !testMode && wasSlotSent(state, slot, dateKey, locationKey);
   return {
     sendStatus: !statusAlreadySent,
     checkAllClear: true,
@@ -118,21 +118,24 @@ function planAction({ slot, dateKey, planId, state, testMode }) {
   };
 }
 
-function slotStateKey(slot, dateKey) {
-  return `${slot}:${dateKey}`;
+function slotStateKey(slot, dateKey, locationKey) {
+  // San Jose keeps the original key so a reminder already sent this week
+  // is not sent again after this change. Other locations get their own key.
+  if (!locationKey || locationKey === "san-jose") return `${slot}:${dateKey}`;
+  return `${slot}:${dateKey}:${locationKey}`;
 }
 
 function emptyState() {
   return { slots: {}, allclear: {} };
 }
 
-function wasSlotSent(state, slot, dateKey) {
-  return Boolean(state && state.slots && state.slots[slotStateKey(slot, dateKey)]);
+function wasSlotSent(state, slot, dateKey, locationKey) {
+  return Boolean(state && state.slots && state.slots[slotStateKey(slot, dateKey, locationKey)]);
 }
 
-function markSlotSent(state, slot, dateKey, iso) {
+function markSlotSent(state, slot, dateKey, iso, locationKey) {
   if (!state.slots) state.slots = {};
-  state.slots[slotStateKey(slot, dateKey)] = iso;
+  state.slots[slotStateKey(slot, dateKey, locationKey)] = iso;
   pruneState(state);
 }
 
@@ -181,6 +184,27 @@ function discordWebhookFor({ testMode, productionWebhook, testWebhook }) {
   return productionWebhook || "";
 }
 
+// Live Sunday plans now live under these Planning Center service types.
+// The checker looks each type up by exact name so a later id change
+// does not require another code edit.
+const PRODUCTION_SERVICE_TYPE_NAME = "Victory San Jose Service";
+const SAN_FRANCISCO_SERVICE_TYPE_NAME = "Victory San Francisco Service";
+
+const LOCATIONS = [
+  {
+    key: "san-jose",
+    label: "San Jose",
+    serviceTypeName: PRODUCTION_SERVICE_TYPE_NAME,
+    required: true,
+  },
+  {
+    key: "san-francisco",
+    label: "San Francisco",
+    serviceTypeName: SAN_FRANCISCO_SERVICE_TYPE_NAME,
+    required: false,
+  },
+];
+
 function serviceTypeFor({ testMode, testServiceTypeId, productionServiceTypeId }) {
   if (testMode) {
     const id = (testServiceTypeId || "").trim();
@@ -192,6 +216,105 @@ function serviceTypeFor({ testMode, testServiceTypeId, productionServiceTypeId }
     return id;
   }
   return productionServiceTypeId;
+}
+
+function isActiveServiceType(serviceType) {
+  const attrs = (serviceType && serviceType.attributes) || {};
+  return !attrs.archived_at && !attrs.deleted_at;
+}
+
+// Exact name match. Zero or several live matches is an error so the checker
+// never guesses which Sunday service to read.
+function resolveServiceTypeByName(serviceTypes, name) {
+  const wanted = (name || "").trim();
+  if (!wanted) {
+    throw new Error("Production service type name is required");
+  }
+  const matches = (serviceTypes || []).filter((serviceType) => {
+    if (!isActiveServiceType(serviceType)) return false;
+    const actual = ((serviceType.attributes && serviceType.attributes.name) || "").trim();
+    return actual === wanted;
+  });
+  if (matches.length === 0) {
+    throw new Error(
+      `No Planning Center service type named "${wanted}". Check that the live Sunday service still uses that exact name.`
+    );
+  }
+  if (matches.length > 1) {
+    const ids = matches.map((serviceType) => serviceType.id).join(", ");
+    throw new Error(
+      `Multiple Planning Center service types named "${wanted}": ${ids}. Rename or archive the extras so only one remains.`
+    );
+  }
+  const id = matches[0].id;
+  if (id == null || String(id).trim() === "") {
+    throw new Error(`Planning Center service type "${wanted}" is missing an id`);
+  }
+  return String(id);
+}
+
+// Optional locations must not fail the run when the type is missing or
+// duplicated. Required locations still throw.
+function lookupServiceTypeByName(serviceTypes, name, { required = true } = {}) {
+  try {
+    return { id: resolveServiceTypeByName(serviceTypes, name), warning: null };
+  } catch (err) {
+    if (required) throw err;
+    return { id: null, warning: err.message };
+  }
+}
+
+function planDateKey(plan) {
+  const sortDate = plan && plan.attributes && plan.attributes.sort_date;
+  if (!sortDate) return null;
+  const parsed = new Date(sortDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return pacificParts(parsed).dateKey;
+}
+
+// The service week runs Monday through the coming Sunday, Pacific time.
+// Sunday morning checks still belong to that same Sunday.
+function comingSundayDateKey(date = new Date()) {
+  const p = pacificParts(date);
+  const daysUntilSunday = p.weekday === 0 ? 0 : 7 - p.weekday;
+  return shiftDateKey(p.dateKey, daysUntilSunday);
+}
+
+function serviceWeekStartDateKey(date = new Date()) {
+  return shiftDateKey(comingSundayDateKey(date), -6);
+}
+
+function planIsThisWeeksService(plan, date = new Date()) {
+  const key = planDateKey(plan);
+  if (!key) return false;
+  return key >= serviceWeekStartDateKey(date) && key <= comingSundayDateKey(date);
+}
+
+// San Francisco is not weekly yet. A missing plan, or a next plan that is
+// not this week's service, is a quiet skip rather than a failure.
+function selectThisWeeksPlan(plans, date = new Date()) {
+  if (!plans || plans.length === 0) return null;
+  return planIsThisWeeksService(plans[0], date) ? plans[0] : null;
+}
+
+function withLocationLabel(locationLabel, subject, body) {
+  if (!locationLabel) return { subject, body };
+  const labeledSubject = subject.includes(` — ${locationLabel} — `)
+    ? subject
+    : subject.replace(" — ", ` — ${locationLabel} — `);
+  const labeledBody = body.startsWith(locationLabel + "\n") ? body : `${locationLabel}\n${body}`;
+  return { subject: labeledSubject, body: labeledBody };
+}
+
+function nextServiceTypesPath(links) {
+  const next = links && links.next;
+  if (!next) return null;
+  const marker = "/services/v2";
+  const index = String(next).indexOf(marker);
+  if (index === -1) {
+    throw new Error("Planning Center service type list returned an unexpected next page URL");
+  }
+  return String(next).slice(index + marker.length);
 }
 
 function resolveTestSlot(testTime) {
@@ -224,7 +347,19 @@ module.exports = {
   prefixTest,
   notificationRecipients,
   discordWebhookFor,
+  PRODUCTION_SERVICE_TYPE_NAME,
+  SAN_FRANCISCO_SERVICE_TYPE_NAME,
+  LOCATIONS,
   serviceTypeFor,
+  resolveServiceTypeByName,
+  lookupServiceTypeByName,
+  planDateKey,
+  comingSundayDateKey,
+  serviceWeekStartDateKey,
+  planIsThisWeeksService,
+  selectThisWeeksPlan,
+  withLocationLabel,
+  nextServiceTypesPath,
   resolveTestSlot,
   isTestMode,
 };

@@ -31,7 +31,7 @@ vcba-tools/
 ## 🔧 Tools
 
 ### 📋 PCO Sunday Readiness Checker (`pco-checker.js`)
-Automatically checks Planning Center Online so Sunday service content is submitted on time. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan. When it runs, who receives a test, and how to change it safely are in [How it works](docs/HOW-IT-WORKS.md).
+Automatically checks Planning Center Online so Sunday service content is submitted on time. Production runs read **Victory San Jose Service** every week, and also **Victory San Francisco Service** when that campus has a plan for this week's service. Sends Discord and email to the Service Coordinator, Technical Proclaim, and Communications members scheduled on that plan. Each note names the location. When it runs, who receives a test, and how to change it safely are in [How it works](docs/HOW-IT-WORKS.md).
 
 **Check schedule (America/Los_Angeles, PST and PDT):**
 
@@ -41,7 +41,8 @@ Automatically checks Planning Center Online so Sunday service content is submitt
 | Saturday 2:00pm | Final sweep — verses, songs, announcements, sermon notes/slides, once. Skipped after the all-clear. |
 | Monday 12:00am through Sunday 8:59am, outside those two windows | Poll. Sends the all-clear once if everything required is already filled. Otherwise sends nothing. |
 | Sunday 9:00am through midnight | No check |
-| December 25 through December 31, and no upcoming plan | Quiet skip. A plan added in that window is still checked. |
+| December 25 through December 31, and San Jose has no upcoming plan | Quiet skip for San Jose. A plan added in that window is still checked. |
+| San Francisco has no plan for this week's service | Quiet skip for San Francisco. No failure and no alert. |
 
 cron-job.org fires the on-time runs (Friday 8:01pm, Saturday 2:01pm, and hourly at :05). GitHub's own timers are a backup. The script uses Pacific time, sends each reminder once, and still sends the Friday or Saturday message if a backup run starts later that evening (through 6:00am Saturday for Friday, and through 10:00pm Saturday for the final sweep). Setup for the outside timer is in [How it works](docs/HOW-IT-WORKS.md).
 
@@ -66,7 +67,7 @@ Do not put the live `DISCORD_WEBHOOK` on the test environment. Test mode does no
 
 ### Safe test
 
-Test mode reads the test service type, skips the clock and the "already sent" record, and never emails the people on the plan. Messages are prefixed with `[TEST]`. Email goes only to `TEST_EMAIL`. Discord is printed in the Actions log because `DISCORD_WEBHOOK_TEST` is left unset. If `TEST_EMAIL` is missing, the email is printed in the log and not sent.
+Test mode reads the test service type **ZZ Test - Chat**, skips the clock and the "already sent" record, and never emails the people on the plan. Messages are prefixed with `[TEST]`. Email goes only to `TEST_EMAIL`. Discord is printed in the Actions log because `DISCORD_WEBHOOK_TEST` is left unset. If `TEST_EMAIL` is missing, the email is printed in the log and not sent.
 
 The test service needs an upcoming plan. The plan dated 2026-11-29 is the one this was set up against. A full plan also sends the all-clear message in the same run, prefixed with `[TEST]`, because test mode does not record that it already sent.
 
@@ -75,7 +76,7 @@ How volunteers run it is under **Making changes** below. Leave test mode off onl
 ---
 
 ### 🔍 PCO Plan Inspector (`pco-inspector.js`)
-A manual tool to inspect any PCO plan and see all its items in detail. Useful for troubleshooting or reviewing a specific Sunday's plan.
+A manual tool to inspect any PCO plan and see all its items in detail. Useful for troubleshooting or reviewing a specific Sunday's plan. It reads the same live service type as the checker, **Victory San Jose Service**.
 
 **How to run:**
 Go to **Actions** → **VCBA PCO Item Inspector** → **Run workflow** → enter a Plan ID. It uses the production environment and does not send notifications. Leaving the plan id blank inspects two old plans (April 26 and May 31, 2026) hardcoded in `pco-inspector.js`.

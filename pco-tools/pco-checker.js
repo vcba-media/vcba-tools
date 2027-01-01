@@ -17,12 +17,16 @@ const {
   notificationRecipients,
   planAction,
   prefixTest,
+  LOCATIONS,
+  lookupServiceTypeByName,
+  nextServiceTypesPath,
   resolveSchedule,
   resolveTestSlot,
+  selectThisWeeksPlan,
   selectUpcomingPlan,
   serviceTypeFor,
   wasAllClearSent,
-  wasSlotSent,
+  withLocationLabel,
 } = require("./pco-schedule");
 
 const PCO_APP_ID = process.env.PCO_APP_ID;
@@ -30,11 +34,11 @@ const PCO_SECRET = process.env.PCO_SECRET;
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
 const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
 const GMAIL_FROM = "victorywebteam@gmail.com";
-const PRODUCTION_SERVICE_TYPE_ID = "1723712";
 const STATE_PATH = process.env.PCO_STATE_PATH || path.join(process.cwd(), ".pco-notify-state", "sent.json");
 
-let serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
+let serviceTypeId = "";
 let testMode = false;
+let locationLabel = "";
 
 const authHeader = "Basic " + Buffer.from(`${PCO_APP_ID}:${PCO_SECRET}`).toString("base64");
 
@@ -78,7 +82,14 @@ async function sendDiscord(message, webhook) {
 }
 
 // emails = array of email strings (nulls filtered out)
+function logLine(message) {
+  console.log(locationLabel ? locationLabel + ": " + message : message);
+}
+
 async function notify(emails, subject, body) {
+  const labeled = withLocationLabel(locationLabel, subject, body);
+  subject = labeled.subject;
+  body = labeled.body;
   if (testMode) {
     const prefixed = prefixTest(subject, body);
     subject = prefixed.subject;
@@ -133,9 +144,24 @@ async function pcoGetPeople(path) {
   return res.json();
 }
 
-async function getUpcomingSundayPlan(now) {
+async function listServiceTypes() {
+  const all = [];
+  let path = "/service_types?per_page=100";
+  while (path) {
+    const data = await pcoGet(path);
+    all.push(...(data.data || []));
+    path = nextServiceTypesPath(data.links);
+  }
+  return all;
+}
+
+async function getFuturePlans() {
   const data = await pcoGet(`/service_types/${serviceTypeId}/plans?filter=future&order=sort_date&per_page=5`);
-  return selectUpcomingPlan(data.data, now, { testMode });
+  return data.data || [];
+}
+
+async function getUpcomingSundayPlan(now) {
+  return selectUpcomingPlan(await getFuturePlans(), now, { testMode });
 }
 
 // Include item_notes so we can check note content for announcements
@@ -316,7 +342,7 @@ const VERSE_ITEMS = [
 
 // ── Day Checks ───────────────────────────────────────────
 async function runFridayCheck(plan, items, teamMembers, emails) {
-  console.log("FRIDAY CHECK - Full status summary");
+  logLine("FRIDAY CHECK - Full status summary");
   const { planDate, seriesTitle, weekTitle, planUrl } = buildHeader(plan);
   const { name: scName } = getSCInfo(teamMembers);
 
@@ -348,7 +374,7 @@ async function runFridayCheck(plan, items, teamMembers, emails) {
 }
 
 async function runSaturdayCheck(plan, items, teamMembers, emails) {
-  console.log("SATURDAY CHECK - Final sweep");
+  logLine("SATURDAY CHECK - Final sweep");
   const { planDate, seriesTitle, weekTitle, planUrl } = buildHeader(plan);
   const { name: scName } = getSCInfo(teamMembers);
 
@@ -395,7 +421,7 @@ async function runSaturdayCheck(plan, items, teamMembers, emails) {
 }
 
 async function runCompletionCheck(plan, items, teamMembers, emails, ctx) {
-  console.log("COMPLETION CHECK - Is everything filled?");
+  logLine("COMPLETION CHECK - Is everything filled?");
   const { planDate, seriesTitle, weekTitle, planUrl } = buildHeader(plan);
   const { name: scName } = getSCInfo(teamMembers);
 
@@ -419,18 +445,18 @@ async function runCompletionCheck(plan, items, teamMembers, emails, ctx) {
   // Special announcement optional — does NOT block all-clear
   const allFilled = versesFilled && songsFilled && announcementFilled && wordFilled;
 
-  console.log("Verses: " + versesFilled + ", Songs: " + songsFilled
+  logLine("Verses: " + versesFilled + ", Songs: " + songsFilled
     + ", Announcement: " + announcementFilled
     + ", Special (optional): " + specialFilled
     + ", Word: " + wordFilled);
 
   if (!allFilled) {
-    console.log("Not all filled yet — skipping completion notification");
+    logLine("Not all filled yet — skipping completion notification");
     return;
   }
 
   if (!testMode && wasAllClearSent(ctx.state, plan.id)) {
-    console.log("All-clear already sent for plan " + plan.id + " — skipping");
+    logLine("All-clear already sent for plan " + plan.id + " — skipping");
     return;
   }
 
@@ -448,7 +474,7 @@ async function runCompletionCheck(plan, items, teamMembers, emails, ctx) {
     + "✅ Word (sermon notes/slides)\n\n"
     + "📋 SC (" + scName + "): OOS is ready — please notify Tech Team to start building the PP7 playlist.";
 
-  console.log("All content filled. Sending all-clear.");
+  logLine("All content filled. Sending all-clear.");
   let recipients = emails;
   if (!testMode && !(recipients || []).some(Boolean) && ctx.resolveEmails) {
     recipients = await ctx.resolveEmails();
@@ -478,50 +504,8 @@ function saveState(state) {
   fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
 }
 
-// ── Main ─────────────────────────────────────────────────
-async function main() {
-  testMode = isTestMode(process.env.TEST_MODE);
-  const now = new Date();
-  const ctx = { state: emptyState(), dirty: false };
-  let slot;
-  let dateKey;
-
-  if (testMode) {
-    slot = resolveTestSlot(process.env.TEST_TIME);
-    serviceTypeId = serviceTypeFor({
-      testMode: true,
-      testServiceTypeId: process.env.PCO_TEST_SERVICE_TYPE_ID,
-      productionServiceTypeId: PRODUCTION_SERVICE_TYPE_ID,
-    });
-    dateKey = "test";
-    console.log(
-      "TEST MODE — simulating " + process.env.TEST_TIME +
-      " (" + slot + ") on service type " + serviceTypeId +
-      ". Time gate and dedupe bypassed. Plan assignees are not emailed."
-    );
-  } else {
-    if (process.env.DAY_OVERRIDE) {
-      console.warn("DAY_OVERRIDE is ignored. Manual tests use test_mode and test_time.");
-    }
-    const decision = resolveSchedule(now);
-    console.log("Pacific time: " + decision.pacificLabel);
-    if (!decision.slot) {
-      console.log("Quiet hours (Sunday 9:00am through midnight Pacific) — no check");
-      return;
-    }
-    slot = decision.slot;
-    dateKey = decision.dateKey;
-    serviceTypeId = PRODUCTION_SERVICE_TYPE_ID;
-    ctx.state = loadState();
-    console.log("Run kind: " + slot + " (" + dateKey + ")");
-  }
-
-  const plan = await getUpcomingSundayPlan(now);
-  if (!plan) {
-    console.log("Year-end break after December 24 — no upcoming plan, no check");
-    return;
-  }
-  console.log("Next plan: " + plan.attributes.title + " — " + plan.attributes.sort_date);
+async function checkPlan({ plan, slot, dateKey, locationKey, ctx }) {
+  logLine("Next plan: " + plan.attributes.title + " — " + plan.attributes.sort_date);
 
   const action = planAction({
     slot,
@@ -529,9 +513,10 @@ async function main() {
     planId: plan.id,
     state: ctx.state,
     testMode,
+    locationKey,
   });
   if (!action.sendStatus && !action.checkAllClear) {
-    console.log("All-clear already sent for plan " + plan.id + " — reminders not needed");
+    logLine("All-clear already sent for plan " + plan.id + " — reminders not needed");
     return;
   }
 
@@ -544,15 +529,15 @@ async function main() {
       return [];
     }
     const { name: scName, personId: scPersonId } = getSCInfo(teamMembers);
-    console.log("SC: " + scName + " (ID: " + scPersonId + ")");
+    logLine("SC: " + scName + " (ID: " + scPersonId + ")");
     const scEmail = scPersonId ? await getPersonEmail(scPersonId) : null;
-    console.log("SC Email: " + (scEmail || "NOT FOUND"));
+    logLine("SC Email: " + (scEmail || "NOT FOUND"));
 
     const proclaimEmails = [];
     for (const p of getProclaimInfoAll(teamMembers)) {
       if (p.personId) {
         const email = await getPersonEmail(p.personId);
-        console.log("Proclaim: " + p.name + " → " + (email || "NOT FOUND"));
+        logLine("Proclaim: " + p.name + " → " + (email || "NOT FOUND"));
         if (email) proclaimEmails.push(email);
       }
     }
@@ -561,22 +546,22 @@ async function main() {
     for (const c of getCommsMemberInfoAll(teamMembers)) {
       if (c.personId) {
         const email = await getPersonEmail(c.personId);
-        console.log("Comms Member: " + c.name + " → " + (email || "NOT FOUND"));
+        logLine("Comms Member: " + c.name + " → " + (email || "NOT FOUND"));
         if (email) commsEmails.push(email);
       }
     }
 
     const found = [scEmail, ...proclaimEmails, ...commsEmails];
-    console.log("Total recipients: " + found.filter(Boolean).length);
+    logLine("Total recipients: " + found.filter(Boolean).length);
     return found;
   }
   ctx.resolveEmails = loadRecipientEmails;
 
   let emails = [];
   if (slot === "poll") {
-    console.log("Poll — no Friday or Saturday reminder. All-clear only if the plan is complete.");
+    logLine("Poll — no Friday or Saturday reminder. All-clear only if the plan is complete.");
   } else if (!action.sendStatus) {
-    console.log("Already sent " + slot + " for " + dateKey + " — skipping status message");
+    logLine("Already sent " + slot + " for " + dateKey + " — skipping status message");
   } else {
     emails = await loadRecipientEmails();
     const delivered = slot === "friday"
@@ -584,17 +569,115 @@ async function main() {
       : await runSaturdayCheck(plan, items, teamMembers, emails);
     // A failed send stays unmarked so a later run in the same window can retry.
     if (!testMode && delivered) {
-      markSlotSent(ctx.state, slot, dateKey, new Date().toISOString());
+      markSlotSent(ctx.state, slot, dateKey, new Date().toISOString(), locationKey);
       ctx.dirty = true;
-      console.log("Recorded " + slot + " send for " + dateKey);
+      logLine("Recorded " + slot + " send for " + dateKey);
     }
   }
 
   if (action.checkAllClear) {
     await runCompletionCheck(plan, items, teamMembers, emails, ctx);
   }
+}
+
+async function checkProductionLocation(location, serviceTypes, { now, slot, dateKey, ctx }) {
+  locationLabel = location.label;
+  const lookup = lookupServiceTypeByName(serviceTypes, location.serviceTypeName, {
+    required: location.required,
+  });
+  if (!lookup.id) {
+    console.warn(location.label + ": " + lookup.warning + " — skipping");
+    return;
+  }
+  serviceTypeId = lookup.id;
+  logLine("Production service type: " + location.serviceTypeName + " (" + serviceTypeId + ")");
+
+  const plans = await getFuturePlans();
+  let plan;
+  if (location.required) {
+    plan = selectUpcomingPlan(plans, now, { testMode: false });
+    if (!plan) {
+      logLine("Year-end break after December 24 — no upcoming plan, no check");
+      return;
+    }
+  } else {
+    plan = selectThisWeeksPlan(plans, now);
+    if (!plan) {
+      logLine("no plan for this week's service — skipping");
+      return;
+    }
+  }
+
+  await checkPlan({
+    plan,
+    slot,
+    dateKey,
+    locationKey: location.key,
+    ctx,
+  });
+}
+
+// ── Main ─────────────────────────────────────────────────
+async function main() {
+  testMode = isTestMode(process.env.TEST_MODE);
+  const now = new Date();
+  const ctx = { state: emptyState(), dirty: false };
+  let slot;
+  let dateKey;
+
+  if (testMode) {
+    locationLabel = "";
+    slot = resolveTestSlot(process.env.TEST_TIME);
+    serviceTypeId = serviceTypeFor({
+      testMode: true,
+      testServiceTypeId: process.env.PCO_TEST_SERVICE_TYPE_ID,
+    });
+    dateKey = "test";
+    console.log(
+      "TEST MODE — simulating " + process.env.TEST_TIME +
+      " (" + slot + ") on service type " + serviceTypeId +
+      ". Time gate and dedupe bypassed. Plan assignees are not emailed."
+    );
+    const plan = await getUpcomingSundayPlan(now);
+    if (!plan) {
+      console.log("Year-end break after December 24 — no upcoming plan, no check");
+      return;
+    }
+    await checkPlan({ plan, slot, dateKey, locationKey: null, ctx });
+    console.log("PCO Checker complete");
+    return;
+  }
+
+  if (process.env.DAY_OVERRIDE) {
+    console.warn("DAY_OVERRIDE is ignored. Manual tests use test_mode and test_time.");
+  }
+  const decision = resolveSchedule(now);
+  console.log("Pacific time: " + decision.pacificLabel);
+  if (!decision.slot) {
+    console.log("Quiet hours (Sunday 9:00am through midnight Pacific) — no check");
+    return;
+  }
+  slot = decision.slot;
+  dateKey = decision.dateKey;
+  ctx.state = loadState();
+  console.log("Run kind: " + slot + " (" + dateKey + ")");
+
+  const serviceTypes = await listServiceTypes();
+  const errors = [];
+  for (const location of LOCATIONS) {
+    try {
+      await checkProductionLocation(location, serviceTypes, { now, slot, dateKey, ctx });
+    } catch (err) {
+      console.error(location.label + ": " + err.message);
+      errors.push(err);
+    }
+  }
 
   if (!testMode && ctx.dirty) saveState(ctx.state);
+
+  if (errors.length > 0) {
+    throw new Error(errors.map((err) => err.message).join(" | "));
+  }
 
   console.log("PCO Checker complete");
 }
